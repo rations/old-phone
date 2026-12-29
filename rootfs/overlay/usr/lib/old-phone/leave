@@ -1,0 +1,12 @@
+#!/bin/sh
+# Reboot and Shut Down from the menu:  leave reboot | poweroff    (after Pivuan's /usr/lib/pivuan/session)
+# Asks first. polkit lets the user of the phone do it (/etc/polkit-1/rules.d/50-old-phone-power.rules).
+case "$1" in
+    reboot) label='Reboot' icon=system-reboot ;;
+    poweroff) label='Shut Down' icon=system-shutdown ;;
+    *) echo "usage: $0 reboot|poweroff" >&2; exit 2 ;;
+esac
+answer=$(printf '%s,yes,%s\nCancel,no,process-stop\n' "$label" "$icon" |
+    jgmenu --simple --center --no-spawn --config-file=/etc/old-phone/jgmenurc 2>/dev/null)
+[ "$answer" = yes ] || exit 0
+exec loginctl "$1"

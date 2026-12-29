@@ -1,0 +1,3 @@
+#!/bin/sh
+# Buttons and small icons twice as large (three times would not fit the screen), for fingers; the text stays as it is (its size comes from Xft.dpi).
+GDK_SCALE=2 GDK_DPI_SCALE=0.5 exec /usr/bin/viewnior "$@"

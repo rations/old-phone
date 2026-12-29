@@ -5,6 +5,7 @@
 #   call-sound earpiece | speaker    before a call, or during one
 #   call-sound off                   no call: what programs play goes to the loudspeaker
 #   call-sound earpiece | speaker | off volume     only the volume
+#   call-sound earpiece | speaker tone | quiet     during a call: what Linux plays is heard as well, or not (the tone while it rings there)
 # The volumes, 0 to 100: EARPIECE and SPEAKER (calls), SYSTEM (programs, ringing).
 # TEST=1: the same for sound that Linux plays and records itself (hw:MotorolaG51,0 and ,1), without a call.
 card=MotorolaG51 q6voiced=
@@ -79,12 +80,15 @@ pause() {
     i=0; until closed || [ $i -ge 50 ]; do i=$((i + 1)); sleep 0.02; done
 }
 
+tone=0; [ "$2" != tone ] || tone=1
 case $1-$2 in
     earpiece-volume) echo "$earpiece_volume RX_RX0 Digital Volume" | set_all ;;
     speaker-volume) echo "$speaker_volume Speaker PCM Playback Volume" | set_all ;;
     off-volume) echo "$system_volume Speaker PCM Playback Volume" | set_all ;;
+    earpiece-tone | earpiece-quiet) echo "$tone RX_CODEC_DMA_RX_0 Audio Mixer MultiMedia1" | set_all ;;
+    speaker-tone | speaker-quiet) echo "$tone SEC_MI2S_RX Audio Mixer MultiMedia1" | set_all ;;
     earpiece-) pause; speaker 0 0 "$speaker_volume"; earpiece 1; microphone bottom ;;
     speaker-) pause; earpiece 0; speaker $voice $own "$speaker_volume"; microphone top ;;
     off-) pause; earpiece 0; microphone none; speaker 0 1 "$system_volume" ;;
-    *) echo "Usage: $0 earpiece|speaker|off [volume]" >&2; exit 2 ;;
+    *) echo "Usage: $0 earpiece|speaker|off [volume|tone|quiet]" >&2; exit 2 ;;
 esac

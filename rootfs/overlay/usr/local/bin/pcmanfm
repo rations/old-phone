@@ -1,0 +1,4 @@
+#!/bin/sh
+# Buttons and small icons three times larger, for fingers; the text stays as it is (its size comes from Xft.dpi).
+# The profile has our settings (/etc/old-phone/xdg/pcmanfm/phone): Devuan's own would win over a "default" of ours.
+GDK_SCALE=3 GDK_DPI_SCALE=0.3333 exec /usr/bin/pcmanfm --profile phone "$@"

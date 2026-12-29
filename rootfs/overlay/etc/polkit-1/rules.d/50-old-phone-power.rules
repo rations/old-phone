@@ -1,0 +1,5 @@
+// The user of the phone may restart it and switch it off from the menu, without a password (after Pivuan's 50-pivuan-power.rules).
+polkit.addRule(function(action, subject) {
+    if (/^org\.freedesktop\.login1\.(power-off|reboot)(-multiple-sessions)?$/.test(action.id) && subject.local && subject.isInGroup("sudo"))
+        return polkit.Result.YES;
+});

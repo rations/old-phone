@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Makes the ringing of an old wall telephone: rootfs/overlay/usr/share/old-phone/ring.wav.
-A clapper strikes two brass gongs in turn, 33 times a second, in the Australian rhythm: 0.4 s on, 0.2 off, 0.4 on, 2 off.
-The program that plays it repeats the file."""
+"""Makes two sounds in rootfs/overlay/usr/share/old-phone, both in the Australian rhythm:
+  ring.wav      the ringing of an old wall telephone
+  ringback.wav  what one hears while the other phone rings: 400, 425 and 450 Hz
+A clapper strikes two brass gongs in turn, 33 times a second: 0.4 s on, 0.2 off, 0.4 on, 2 off.
+The program that plays them repeats the file."""
 import array, math, pathlib, random, wave
 RATE, LENGTH = 24000, 3.0
 random.seed(1)
@@ -22,8 +24,21 @@ for n, at in enumerate(strikes):
         out[first + i] += force * .5 * random.uniform(-1, 1) * (1 - i / 60)
 top = max(map(abs, out))
 out = [math.tanh(1.8 * v / top) / math.tanh(1.8) * .8 for v in out]    # a little fuller, as it is a small loudspeaker
-file = pathlib.Path(__file__).resolve().parent.parent / 'rootfs/overlay/usr/share/old-phone/ring.wav'
-with wave.open(str(file), 'wb') as f:
-    f.setnchannels(1); f.setsampwidth(2); f.setframerate(RATE)
-    f.writeframes(array.array('h', [int(32767 * v) for v in out]).tobytes())
-print(file, file.stat().st_size, 'bytes')
+folder = pathlib.Path(__file__).resolve().parent.parent / 'rootfs/overlay/usr/share/old-phone'
+
+
+def write(name, sound):
+    with wave.open(str(folder / name), 'wb') as f:
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(RATE)
+        f.writeframes(array.array('h', [int(32767 * v) for v in sound]).tobytes())
+    print(folder / name, (folder / name).stat().st_size, 'bytes')
+
+
+write('ring.wav', out)
+quiet = [0.0] * int(RATE * LENGTH)
+for start in (0.0, 0.6):
+    n = int(.4 * RATE)
+    for i in range(n):    # soft at both ends, or it clicks
+        soft = min(1, i / (.01 * RATE), (n - i) / (.01 * RATE))
+        quiet[int(start * RATE) + i] = .08 * soft * sum(math.sin(2 * math.pi * hz * i / RATE) for hz in (400, 425, 450))
+write('ringback.wav', quiet)

@@ -148,6 +148,7 @@ static struct {
     int earpiece = 60, speaker = 70, system = 70;   // the volumes, 0 to 100: calls in the earpiece, calls on the loudspeaker, the rest
     GPid ring = 0;                      // the program that rings
     bool ring_more = false;             // again and again, for a call; else once, to hear it
+    string ringback;                    // where the tone is heard that says it rings at the other end; nothing: it is not
     int ring_fails = 0;
     guint ring_later = 0, ring_once = 0;
     string folder;                      // where a new ringtone is looked for
@@ -167,12 +168,13 @@ static struct {
         *who, *what, *answer, *hangup, *loud, *note, *lines_box, *signal, *volumes, *shade, *shade_box, *shade_clock, *shade_date,
         *shade_news, *slider, *settings, *with_radio, *with_5g, *with_data, *with_wifi, *networks, *wifi_line, *dark_line, *tone_line, *tones, *files,
         *call_name, *call_slider, *system_slider, *sound_sliders[3];
-    GtkStatusIcon *icon;
+    GtkStatusIcon *icon, *wifi_icon;
+    int wifi = -1, wifi_size = 64;      // the strength of the Wi-Fi network in use, 0 to 100, or -1: none
 } A;
 
 static gboolean poll(gpointer);
 static void set_modes(bool with_5g), set_switch(GtkWidget *w, bool on), show_data(), show_badges(), looked(), open_page(const string &);
-static void set_dark(bool dark), show_recent(), show_threads(), show_lines(), show_people(), show_status(), show_call(), draw_icon();
+static void set_dark(bool dark), show_recent(), show_threads(), show_lines(), show_people(), show_status(), show_call(), draw_icon(), draw_wifi();
 
 static void say(const string &text) {   // for some seconds, over the page
     static guint timer;
@@ -293,10 +295,8 @@ static bool ask(const string &question, const char *yes) {
 
 using Done = std::function<void(GVariant *, const string &)>;   // the answer, or null and what went wrong
 
-static void call_mm(const string &path, const char *iface, const char *method, GVariant *args, Done done = nullptr,
-                    int seconds = 25) {
-    g_dbus_connection_call(A.bus, MM, path.c_str(), iface, method, args, nullptr, G_DBUS_CALL_FLAGS_NONE, seconds * 1000,
-                           nullptr, [](GObject *o, GAsyncResult *r, gpointer p) {
+static void call_bus(const char *who, const string &path, const char *iface, const char *method, GVariant *args, Done done, int seconds) {
+    g_dbus_connection_call(A.bus, who, path.c_str(), iface, method, args, nullptr, G_DBUS_CALL_FLAGS_NO_AUTO_START, seconds * 1000, nullptr, [](GObject *o, GAsyncResult *r, gpointer p) {
         std::unique_ptr<Done> f(static_cast<Done *>(p));
         GError *e = nullptr;
         GVariant *v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), r, &e);
@@ -310,6 +310,10 @@ static void call_mm(const string &path, const char *iface, const char *method, G
         else if (!wrong.empty()) g_warning("ModemManager: %s", wrong.c_str());
         if (v) g_variant_unref(v);
     }, new Done(std::move(done)));
+}
+
+static void call_mm(const string &path, const char *iface, const char *method, GVariant *args, Done done = nullptr, int seconds = 25) {
+    call_bus(MM, path, iface, method, args, std::move(done), seconds);
 }
 
 static string get_string(GVariant *dict, const char *name) {
@@ -414,6 +418,7 @@ static void set_sound(const string &where) {
 }
 
 static const char BELL[] = "/usr/share/old-phone/ring.wav";   // one "ring-ring" and the quiet after it
+static const char RINGBACK[] = "/usr/share/old-phone/ringback.wav";
 
 static bool ends_with(const string &name, const char *end) {   // in small or capital letters
     size_t n = strlen(end);
@@ -440,11 +445,11 @@ static gboolean play_tone(gpointer) {
     A.ring_later = 0;
     // A call must not be silent because of a file: if the chosen one cannot be played, it is the bell.
     static string file;
-    file = tone().empty() || A.ring_fails > 1 ? BELL : tone_file(tone());
+    file = !A.ringback.empty() ? RINGBACK : tone().empty() || A.ring_fails > 1 ? BELL : tone_file(tone());
     // play (from sox) takes .wav and .mp3 as they are. A second of quiet at the end keeps a very short one from hammering.
     const char *bell[] = {"aplay", "-q", file.c_str(), nullptr}, **args = bell,
                *other[] = {"play", "-q", "-V1", "-t", ends_with(file, ".mp3") ? "mp3" : "wav", file.c_str(), "pad", "0", "1", nullptr};
-    if (file != BELL) args = other;
+    if (file != BELL && file != RINGBACK) args = other;
     static gint64 since;
     since = g_get_monotonic_time();
     GError *e = nullptr;
@@ -484,6 +489,19 @@ static void start_ring(bool again = true) {
 }
 
 static void stop_hearing() { if (!A.ring_more) stop_ring(); }
+
+// The tone that says it rings at the other end. The network leaves it to the phone (VoLTE). It is played by Linux, over the open
+// sound of the call. After a change to the loudspeaker or back it has to start anew, as a sound keeps the outputs it began with.
+static void set_ringback(bool on) {
+    string where = on ? A.sound : "";
+    if (where == A.ringback) return;
+    stop_ring();
+    if (!on && A.ringback == A.sound) run_sound("quiet");
+    A.ringback = where;
+    if (!on) return;
+    run_sound("tone");
+    start_ring();
+}
 
 static void end_call(const string &path) {
     auto it = A.calls.find(path);
@@ -567,6 +585,7 @@ static void show_call() {
     auto it = A.calls.find(A.shown);
     bool was = string(gtk_stack_get_visible_child_name(GTK_STACK(A.top))) == "call";
     if (it == A.calls.end()) {
+        set_ringback(false);
         stop_ring();
         set_sound("off");
         gtk_stack_set_visible_child_name(GTK_STACK(A.top), "main");
@@ -581,12 +600,15 @@ static void show_call() {
         return;
     }
     const Call &c = it->second;
+    bool rings_there = !c.incoming && c.state == 2;
+    if (!rings_there) set_ringback(false);
     if (c.incoming && c.state == 3) {
         if (A.sound != "off") set_sound("off");
         start_ring();
     } else {
-        stop_ring();
+        if (!rings_there) stop_ring();
         if (A.sound == "off") set_sound("earpiece");
+        if (rings_there) set_ringback(true);
     }
     static const char *words[] = {"...", "Calling...", "Ringing...", "Incoming call", "In a call", "On hold", "Another call"};
     string text = words[c.state >= 0 && c.state < 7 ? c.state : 0];
@@ -702,7 +724,41 @@ static void set_modes(bool with_5g) {
     }, 60);
 }
 
+// Which Wi-Fi network is in use, and how strong: the network device, then its access point.
+static void read_wifi() {
+    static const string nm = "org.freedesktop.NetworkManager", root = "/org/freedesktop/NetworkManager";
+    static auto set = [](int strength) {
+        if (strength == A.wifi) return;
+        A.wifi = strength;
+        draw_wifi();
+    };
+    static auto get = [](const string &path, const string &iface, const char *what, std::function<void(GVariant *)> then) {
+        call_bus(nm.c_str(), path, IF_PROPS, "Get", g_variant_new("(ss)", iface.c_str(), what), [then](GVariant *v, const string &) {
+            if (!v) return set(-1);
+            GVariant *inside;
+            g_variant_get(v, "(v)", &inside);
+            then(inside);
+            g_variant_unref(inside);
+        }, 4);
+    };
+    call_bus(nm.c_str(), root, nm.c_str(), "GetDeviceByIpIface", g_variant_new("(s)", "wlan0"), [](GVariant *v, const string &) {
+        if (!v) return set(-1);
+        const char *p;
+        g_variant_get(v, "(&o)", &p);
+        string device = p;
+        get(device, nm + ".Device", "State", [device](GVariant *v) {
+            if (g_variant_get_uint32(v) != 100) return set(-1);   // 100: connected
+            get(device, nm + ".Device.Wireless", "ActiveAccessPoint", [](GVariant *v) {
+                string point = g_variant_get_string(v, nullptr);
+                if (point == "/") return set(-1);
+                get(point, nm + ".AccessPoint", "Strength", [](GVariant *v) { set(std::min(100, int(g_variant_get_byte(v)))); });
+            });
+        });
+    }, 4);
+}
+
 static gboolean poll(gpointer) {
+    if (!A.dark) read_wifi();
     call_mm(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", nullptr,
             [](GVariant *v, const string &) { read_modem(v); }, 4);
     return G_SOURCE_CONTINUE;
@@ -728,6 +784,31 @@ static void on_signal(GDBusConnection *, const char *, const char *path, const c
     } else if (i == IF_MODEM && n == "StateChanged") {
         poll(nullptr);
     }
+}
+
+static void draw_wifi() {   // only there while Wi-Fi is connected
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    gtk_status_icon_set_visible(A.wifi_icon, A.wifi >= 0);
+    if (A.wifi < 0) return;
+    int s = std::max(16, A.wifi_size), arcs = A.wifi >= 67 ? 3 : A.wifi >= 34 ? 2 : 1;
+    cairo_surface_t *f = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, s, s);
+    cairo_t *c = cairo_create(f);
+    cairo_scale(c, s / 100., s / 100.);
+    cairo_set_source_rgb(c, 1, 1, 1);
+    cairo_arc(c, 50, 82, 8, 0, 7);
+    cairo_fill(c);
+    cairo_set_line_width(c, 10);
+    for (int i = 1; i <= 3; i++) {
+        cairo_set_source_rgba(c, 1, 1, 1, i <= arcs ? 1 : .25);
+        cairo_arc(c, 50, 82, 4 + 20 * i, -.75 * G_PI, -.25 * G_PI);
+        cairo_stroke(c);
+    }
+    cairo_destroy(c);
+    GdkPixbuf *pix = gdk_pixbuf_get_from_surface(f, 0, 0, s, s);
+    cairo_surface_destroy(f);
+    gtk_status_icon_set_from_pixbuf(A.wifi_icon, pix);
+    g_object_unref(pix);
+    G_GNUC_END_IGNORE_DEPRECATIONS
 }
 
 static void draw_icon() {
@@ -768,8 +849,6 @@ static void draw_icon() {
     cairo_surface_destroy(f);
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     gtk_status_icon_set_from_pixbuf(A.icon, pix);
-    gtk_status_icon_set_tooltip_text(A.icon, (A.words + (texts ? ", new texts: " + std::to_string(texts) : "") +
-                                              (missed ? ", missed calls: " + std::to_string(missed) : "")).c_str());
     G_GNUC_END_IGNORE_DEPRECATIONS
     g_object_unref(pix);
     show_badges();
@@ -1317,6 +1396,7 @@ static Row lines_of(const string &text) {
 static void show_networks(bool look);
 
 static void wifi_done(bool ok, const string &words) {
+    read_wifi();
     say(ok ? "Connected." : "Not connected: " + words);
     show_networks(false);
 }
@@ -2004,19 +2084,71 @@ static void change_volume(int by) {   // the one that is in use
     show_volumes();
 }
 
+// Some words over whatever is on the screen, for a moment.
+static void tell(const string &text) {
+    static GtkWidget *window, *words;
+    static guint timer;
+    if (!window) {
+        window = gtk_window_new(GTK_WINDOW_POPUP);
+        gtk_window_set_title(GTK_WINDOW(window), "Notice");
+        gtk_style_context_add_class(gtk_widget_get_style_context(window), "dialog");
+        words = label("", .5, "big");
+        gtk_label_set_line_wrap(GTK_LABEL(words), FALSE);
+        gtk_container_set_border_width(GTK_CONTAINER(window), 36);
+        gtk_container_add(GTK_CONTAINER(window), words);
+        gtk_widget_show(words);
+    }
+    gtk_label_set_text(GTK_LABEL(words), text.c_str());
+    int wide, scale = gtk_widget_get_scale_factor(window);
+    Display *d = gdk_x11_get_default_xdisplay();
+    gtk_widget_get_preferred_width(window, nullptr, &wide);
+    gtk_window_resize(GTK_WINDOW(window), wide, 1);
+    gtk_window_move(GTK_WINDOW(window), (DisplayWidth(d, DefaultScreen(d)) / scale - wide) / 2, 160 / scale);
+    gtk_widget_show(window);
+    gdk_window_raise(gtk_widget_get_window(window));
+    if (timer) g_source_remove(timer);
+    timer = g_timeout_add(2500, [](gpointer) -> gboolean { timer = 0; gtk_widget_hide(window); return G_SOURCE_REMOVE; }, nullptr);
+}
+
+static void screenshot() {   // Pivuan's program; it saves in ~/Pictures
+    run_later({"pivuan-screenshot", "screen"}, [](bool ok, const string &words) {
+        if (!ok) g_warning("screenshot: %s", words.c_str());
+        tell(ok ? "Screenshot saved in Pictures" : "The screenshot did not work");
+    });
+}
+
 // The power and volume keys. A raw event comes even while another program's menu has taken the keyboard.
+// Power and volume down together take a picture of the screen. So with the screen lit, each of the two waits for a moment for the
+// other one: until it is let go, and no longer than 0.2 s.
 static void side_key(KeySym k, bool press) {
-    static guint repeat;
+    static guint repeat, power, quieter;
     static int by;
-    if (k == XF86XK_PowerOff) {
-        if (press) power_key();
-    } else if (k == XF86XK_AudioRaiseVolume || k == XF86XK_AudioLowerVolume) {
-        if (repeat) g_source_remove(repeat);
-        repeat = 0;
-        if (!press) return;
-        by = k == XF86XK_AudioRaiseVolume ? 10 : -10;
+    static auto forget = [](guint &timer) {
+        bool was = timer;
+        if (was) g_source_remove(timer);
+        timer = 0;
+        return was;
+    };
+    static auto change = [] {
         change_volume(by);
         repeat = g_timeout_add(500, [](gpointer) -> gboolean { change_volume(by); return G_SOURCE_CONTINUE; }, nullptr);   // held down
+    };
+    if (k == XF86XK_PowerOff) {
+        if (!press) {
+            if (forget(power)) power_key();
+        } else if (forget(quieter)) screenshot();
+        else if (A.dark) power_key();
+        else power = g_timeout_add(200, [](gpointer) -> gboolean { power = 0; power_key(); return G_SOURCE_REMOVE; }, nullptr);
+    } else if (k == XF86XK_AudioRaiseVolume || k == XF86XK_AudioLowerVolume) {
+        forget(repeat);
+        if (!press) {
+            if (forget(quieter)) change_volume(by);
+            return;
+        }
+        by = k == XF86XK_AudioRaiseVolume ? 10 : -10;
+        if (by > 0 || A.dark) change();
+        else if (forget(power)) screenshot();
+        else quieter = g_timeout_add(200, [](gpointer) -> gboolean { quieter = 0; change(); return G_SOURCE_REMOVE; }, nullptr);
     }
 }
 
@@ -2088,14 +2220,28 @@ static int keyboard_top() {   // in pixels from the top of the screen; -1: not s
     return top;
 }
 
+static void fit_soon();
+
 static gboolean fit_keyboard(gpointer) {
     A.fit = 0;
     GdkWindow *w = gtk_widget_get_window(A.window);
     if (!w || !gtk_widget_get_mapped(A.window)) return G_SOURCE_REMOVE;
     int x, y, least, scale = gtk_widget_get_scale_factor(A.window), height = gdk_window_get_height(w), top = keyboard_top();
     gtk_widget_set_visible(A.bar, top < 0);   // while typing its place is needed
-    int now = gtk_widget_get_margin_bottom(A.top);
+    // Opened while the keyboard was up, the window is short. Without the keyboard it is maximized again, once.
+    static bool grown;
+    GdkRectangle area;
+    gdk_monitor_get_workarea(gdk_display_get_monitor_at_window(gdk_display_get_default(), w), &area);
     gdk_window_get_origin(w, &x, &y);
+    if (top >= 0) grown = false;
+    else if (!grown && gtk_window_is_maximized(GTK_WINDOW(A.window)) && y + height < area.y + area.height - 100 / scale) {
+        grown = true;
+        gtk_window_unmaximize(GTK_WINDOW(A.window));
+        gtk_window_maximize(GTK_WINDOW(A.window));
+        fit_soon();
+        return G_SOURCE_REMOVE;
+    }
+    int now = gtk_widget_get_margin_bottom(A.top);
     gtk_widget_get_preferred_height(A.top, &least, nullptr);
     int cover = top < 0 ? 0 : std::max(0, y + height - top / scale);
     cover = std::max(0, std::min(cover, height - (least - now)));   // never so much that the window has to grow
@@ -2260,7 +2406,22 @@ static void build(GApplication *) {
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     A.icon = gtk_status_icon_new();
     gtk_status_icon_set_title(A.icon, "Phone");
+    A.wifi_icon = gtk_status_icon_new();
+    gtk_status_icon_set_title(A.wifi_icon, "Wi-Fi");
+    gtk_status_icon_set_visible(A.wifi_icon, FALSE);
     G_GNUC_END_IGNORE_DEPRECATIONS
+    g_signal_connect(A.wifi_icon, "size-changed", G_CALLBACK(+[](GtkStatusIcon *, gint size, gpointer) -> gboolean {
+        A.wifi_size = size;
+        draw_wifi();
+        return TRUE;
+    }), nullptr);
+    g_signal_connect(A.wifi_icon, "activate", G_CALLBACK(+[](GtkStatusIcon *, gpointer) {
+        show_window();
+        if (!A.shown.empty()) return;
+        go("settings");
+        // After what the tab itself does: it opens the list.
+        g_idle_add([](gpointer) -> gboolean { open_page("wifi"); return G_SOURCE_REMOVE; }, nullptr);
+    }), nullptr);
     g_signal_connect(A.icon, "size-changed", G_CALLBACK(+[](GtkStatusIcon *, gint size, gpointer) -> gboolean {
         A.icon_size = size;
         draw_icon();

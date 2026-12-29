@@ -7,9 +7,12 @@ autoconnect=false
 [gsm]
 apn=live.vodafone.com
 
+# In reserve: Wi-Fi goes first (20-old-phone-wifi.conf).
 [ipv4]
 method=auto
+route-metric=2000
+dns-priority=200
 
+# Off: with a Wi-Fi that has only IPv4, all IPv6 traffic would go over mobile data.
 [ipv6]
-method=auto
-addr-gen-mode=default
+method=disabled

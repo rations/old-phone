@@ -5,6 +5,21 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: ringing tone, Wi-Fi icon, screenshots, files and pictures, Reboot and Shut Down in the menu
+Kernel `#24`, no restart. `phone-app` 0.15. Checked on the phone with pretend touches, keys and pictures of the screen, and by `tools/test-phone-app.py`. Not yet tried by the owner.
+- **Ringing tone:** the network sends none, so the program plays one (`ringback.wav`, Australian tone and rhythm) from "Ringing..." until the answer. In a pretend call the tone was
+  measured in the earpiece while the call's sound stayed open. **Not yet tried in a real call.** Open: whether announcements or a tone from the network come at the same time.
+- **Wi-Fi icon** in the panel while connected, with strength; a tap opens the Wi-Fi page.
+- **Screenshot:** power and volume down together, or in the menu; `pivuan-screenshot` saves it in `~/Pictures`. With the screen lit, each of the two keys now waits up to 0.2 s for the other.
+- **Files and pictures:** pcmanfm (one tap opens) and Viewnior, with larger buttons (`/usr/local/bin`). No gvfs and no udisks2: they would offer the phone's internal storage. So there is no trash; deleting asks first.
+- Pivuan's icons in all GTK programs. Two were missing in the menu, Reboot and Shut Down: made here (`usr/share/icons/hicolor`). No tool tips any more, a finger leaves them standing.
+- **Reboot and Shut Down** are in the menu and ask first. The desktop has the right to do both (`CanPowerOff`, `CanReboot`: yes). **Neither has been used yet.**
+- **Wi-Fi before mobile data,** tested with both on: traffic over `wlan0`; Wi-Fi off, over mobile data; on again, back over `wlan0`; 2 of 2 pings each time. IPv6 is off for mobile data: beside a
+  Wi-Fi with IPv4 only, all IPv6 traffic would go over it. On a phone set up earlier: `nmcli connection modify mobile-data ipv4.route-metric 2000 ipv4.dns-priority 200 ipv6.method disabled`.
+- **Found: when mobile data is switched off, VoLTE is gone for 8 seconds** and comes back by itself, 3 times of 3, also with the old settings. Switching on does not do it.
+- Fixed: a window opened while the keyboard was up stayed short after it closed.
+- `tools/test-rootfs.sh` passes (its check of the start order was older than the order), `tools/test-call-mic.sh` passes.
+
 ## 2026-12-29: missed calls and brightness confirmed by the owner
 Kernel `#24`, `phone-app` 0.14. The owner tried a missed call (red number, note on the lock), calling back from the Missed list, and the darkest
 brightness: "it all worked as expected". Not yet tried: a real call that rings with an own ringtone, and how long the battery lasts with the screen driver.

@@ -1,0 +1,8 @@
+[Default Applications]
+inode/directory=pcmanfm.desktop
+image/bmp=viewnior.desktop
+image/gif=viewnior.desktop
+image/jpeg=viewnior.desktop
+image/png=viewnior.desktop
+image/tiff=viewnior.desktop
+image/webp=viewnior.desktop

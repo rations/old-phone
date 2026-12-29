@@ -95,6 +95,9 @@ case "$4" in *broken*) echo 'sox FAIL formats'; exit 2 ;; esac
 (work / 'sox').chmod(0o755)
 (work / 'play').write_text((work / 'aplay').read_text().replace('$2', '$5').replace('${2##', '${5##'))
 (work / 'play').chmod(0o755)
+(work / 'pivuan-screenshot').write_text(f'#!/bin/sh\necho "$*" >>{work}/shots\n')
+(work / 'pivuan-screenshot').chmod(0o755)
+shots = lambda: len((work / 'shots').read_text().splitlines()) if (work / 'shots').exists() else 0  # noqa: E731
 ring = lambda: (work / 'ring').read_text().splitlines() if (work / 'ring').exists() else []  # noqa: E731
 volumes = lambda: (work / 'volumes').read_text().split()  # noqa: E731
 sound = lambda: (work / 'sound').read_text().split() if (work / 'sound').exists() else []  # noqa: E731
@@ -105,6 +108,7 @@ import gi  # noqa: E402  (after the bus address is set)
 gi.require_version('Atspi', '2.0')
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
+NM = 'org.freedesktop.NetworkManager'
 MM, MODEM = 'org.freedesktop.ModemManager1', '/org/freedesktop/ModemManager1/Modem/0'
 XML = '''<node><interface name="org.freedesktop.DBus.ObjectManager"><method name="GetManagedObjects"><arg direction="out" type="a{oa{sa{sv}}}"/></method></interface>
 <interface name="org.freedesktop.DBus.Properties"><method name="GetAll"><arg direction="in" type="s"/><arg direction="out" type="a{sv}"/></method></interface>
@@ -113,9 +117,13 @@ XML = '''<node><interface name="org.freedesktop.DBus.ObjectManager"><method name
 <method name="Create"><arg direction="in" type="a{sv}"/><arg direction="out" type="o"/></method></interface>
 <interface name="M.Modem.Voice"><method name="ListCalls"><arg direction="out" type="ao"/></method><method name="DeleteCall"><arg direction="in" type="o"/></method>
 <method name="CreateCall"><arg direction="in" type="a{sv}"/><arg direction="out" type="o"/></method></interface>
+<interface name="org.freedesktop.NetworkManager"><method name="GetDeviceByIpIface"><arg direction="in" type="s"/><arg direction="out" type="o"/></method></interface>
+<interface name="N.Properties"><method name="Get"><arg direction="in" type="s"/><arg direction="in" type="s"/><arg direction="out" type="v"/></method></interface>
 <interface name="M.Sms"><method name="Send"/></interface>
 <interface name="M.Call"><method name="Start"/><method name="Accept"/><method name="Hangup"/></interface></node>'''.replace('"M.', f'"{MM}.')
 faces = {i.name: i for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces}
+faces['get'] = Gio.DBusNodeInfo.new_for_xml(XML[XML.index('<interface name="N.'):XML.index(f'<interface name="{MM}.Sms')].join(['<node>', '</node>'])
+                                            .replace('N.Properties', 'org.freedesktop.DBus.Properties')).interfaces[0]
 con = Gio.bus_get_sync(Gio.BusType.SYSTEM)
 con.set_exit_on_close(False)
 S = lambda t, v: GLib.Variant(t, v)  # noqa: E731
@@ -150,6 +158,10 @@ class Fake:
         self.register('/org/freedesktop/ModemManager1', 'org.freedesktop.DBus.ObjectManager')
         for i in ('.Modem', '.Modem.Messaging', '.Modem.Voice'):
             self.register(MODEM, MM + i)
+        # NetworkManager, as far as the Wi-Fi icon asks: a device and an access point in one
+        self.wifi = 0
+        self.register('/org/freedesktop/NetworkManager', NM)
+        self.register('/wlan0', 'get')
 
     def register(self, path, face):
         there(con.register_object, path, faces[face], self.method, None, None)
@@ -193,6 +205,11 @@ class Fake:
                                  'CurrentModes': S('(uu)', self.modes)},
                  MM + '.Modem.Modem3gpp': {'OperatorName': S('s', 'TPG')}}
             inv.return_value(S('(a{oa{sa{sv}}})', ({MODEM: m} if self.present else {},)))
+        elif name == 'GetDeviceByIpIface':
+            inv.return_value(S('(o)', ('/wlan0',)))
+        elif name == 'Get':
+            v = {'State': S('u', 100 if self.wifi else 30), 'ActiveAccessPoint': S('o', '/wlan0'), 'Strength': S('y', self.wifi)}[a[1]]
+            inv.return_value(S('(v)', (v,)))
         elif name == 'GetAll':
             inv.return_value(S('(a{sv})', ({**self.sms, **self.calls}[path],)))
         elif name in ('List', 'ListCalls'):
@@ -220,6 +237,7 @@ class Fake:
 
 mm = Fake()
 Gio.bus_own_name_on_connection(con, MM, Gio.BusNameOwnerFlags.NONE, None, None)
+Gio.bus_own_name_on_connection(con, NM, Gio.BusNameOwnerFlags.NONE, None, None)
 errors = open(work / 'errors', 'w')
 
 
@@ -300,6 +318,15 @@ def slide(start, end):
         Atspi.generate_mouse_event(int(1080 * (start + (end - start) * i / 8)), y, 'abs')
         time.sleep(.02)
     Atspi.generate_mouse_event(int(1080 * end), y, 'b1r')
+    time.sleep(.5)
+
+
+def keys(*codes):
+    """Side keys pressed one just after the other, and then let go. 122: volume down, 124: power."""
+    for kind in (Atspi.KeySynthType.PRESS, Atspi.KeySynthType.RELEASE):
+        for c in codes:
+            Atspi.generate_keyboard_event(c, None, kind)
+            time.sleep(.04)
     time.sleep(.5)
 
 
@@ -505,7 +532,15 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         press('Call')
         check('dialled', until(lambda: any(n == 'CreateCall' and a[0]['number'] == '0400' for n, a in mm.log)) and
               ui('label', 'Ringing...'))
+        check('it is heard in the earpiece that it rings there', until(lambda: ring()[-1] == 'start ringback.wav') and sound()[-2:] == ['earpiece', 'earpiecetone'])
+        press('Loudspeaker')
+        check('and on the loudspeaker', until(lambda: ring()[-2:] in (['stop', 'start ringback.wav'], ['start ringback.wav', 'stop'])) and
+              sound()[-2:] == ['speaker', 'speakertone'])
+        check('again and again', until(lambda: ring()[-2:] == ['end', 'start ringback.wav'], 6))
+        mm.change(list(mm.calls)[-1], 4)
+        check('until it is answered', until(lambda: ring()[-1] == 'stop') and sound()[-1] == 'speakerquiet' and ui('label', None))
         press('Hang up')
+        check('then the sound is off', until(lambda: sound()[-1] == 'off'))
         check('back to the keypad', ui('button', '#'))
         before = sum(n == 'CreateCall' for n, _ in mm.log)
         for k in '000':
@@ -528,6 +563,17 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         check('and lights it again', light() == 'on' and ui('drawing area'))
         slide(.12, .95)
         check('and the slide unlocks', not ui('drawing area', wait=1))
+        keys(124, 122)
+        check('power and volume down take a picture of the screen', until(lambda: shots() == 1) and light() == 'on' and ui('label', 'Screenshot saved in Pictures'))
+        before = volumes()
+        keys(122, 124)
+        check('also the other way round', until(lambda: shots() == 2) and light() == 'on' and volumes() == before)
+        power_key(); power_key()
+        keys(122, 124)
+        check('and of the lock', until(lambda: shots() == 3) and light() == 'on' and ui('drawing area'))
+        slide(.12, .95)
+        volume_key(-1)
+        check('volume down alone still works', until(lambda: volumes() != before))
         m = menu(stuck=True)
         power_key(); power_key()
         check('and one that waits for a touch to end as well', light() == 'on' and until(lambda: m.poll() is not None))
@@ -707,6 +753,8 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         check('or goes off', until(lambda: mm.state == 3) and ui('label', 'The radio is off'))
         press('Mobile radio', 'toggle button')
         check('and on again', until(lambda: mm.state == 8) and ui('label', 'TPG 4G, signal 60 %'))
+        mm.wifi = 80
+        check('the Wi-Fi icon asks how strong it is', until(lambda: ('Get', (NM + '.AccessPoint', 'Strength')) in mm.log, 8))
         press('Status')
         check('status', until(lambda: 'Battery:  50 %, pretend' in (ui('label', None) and names('label'))))
         picture('5-status')

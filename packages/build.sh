@@ -55,7 +55,7 @@ for p in "${want[@]}"; do
         build='mkdir -p pkg/usr/bin && gcc -O2 -o pkg/usr/bin/q6voiced q6voiced.c $(pkgconf --cflags --libs dbus-1 alsa) && strip pkg/usr/bin/q6voiced' ;;
     phone)
         cp "$root/phone/phone.cpp" "$w/"
-        name=old-phone-app version=0.14 depends='libc6, adwaita-icon-theme, sox, libsox-fmt-mp3, libstdc++6, libgtk-3-0t64, libx11-6, libxi6, libxtst6, libsqlite3-0, modemmanager, alsa-utils'
+        name=old-phone-app version=0.15 depends='libc6, adwaita-icon-theme, sox, libsox-fmt-mp3, libstdc++6, libgtk-3-0t64, libx11-6, libxi6, libxtst6, libsqlite3-0, modemmanager, alsa-utils'
         text='Calls, texts and contacts, for ModemManager'
         build='mkdir -p pkg/usr/bin && g++ -std=c++17 -O2 -Wall -Wextra -o pkg/usr/bin/phone-app phone.cpp $(pkgconf --cflags --libs gtk+-3.0) -lsqlite3 -lX11 -lXext -lXi -lXtst && strip pkg/usr/bin/phone-app' ;;
     jwm)

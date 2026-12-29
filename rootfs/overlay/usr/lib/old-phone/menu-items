@@ -6,12 +6,16 @@ programs=$(XDG_MENU_PREFIX=old-phone- JGMENU_NO_PEND=1 jgmenu_run lx 2>/dev/null
 part() { printf '%s\n' "$programs" | awk -v part="$1" '/^[^,]*,\^tag\(/ { tags = 1 } (part == "top") == tags || !NF { next } { print }'; }
 cat <<'M'
 Phone and texts,phone-app,phone
+Home,pcmanfm "$HOME",user-home
 Terminal,lxterminal,utilities-terminal
 Show or hide keyboard,/usr/lib/old-phone/keyboard toggle,input-keyboard
+Screenshot,sh -c "sleep 1; exec pivuan-screenshot screen",accessories-screenshot-tool
 M
 echo '^sep()'
 part top
 echo '^sep()'
 echo 'Battery and signal,lxterminal -t Status -e "watch -t -n 5 phone-status",utilities-system-monitor'
-echo 'Reload desktop,jwm -restart,preferences-desktop'
+echo 'Reload desktop,jwm -restart,user-desktop'
+echo 'Reboot,/usr/lib/old-phone/leave reboot,system-reboot'
+echo 'Shut Down,/usr/lib/old-phone/leave poweroff,system-shutdown'
 part rest

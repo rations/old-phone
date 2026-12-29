@@ -10,6 +10,10 @@
         <Dock width="110"/>
         <Clock format="%H:%M"/>
     </Tray>
+    <Group>
+        <Name>viewnior</Name>
+        <Option>maximized</Option>
+    </Group>
     <WindowStyle>
         <Font>DejaVu Sans-9:bold</Font>
         <Width>8</Width>
@@ -22,6 +26,8 @@
     <TrayButtonStyle><Font>DejaVu Sans-9</Font><Background>#26404f</Background><Foreground>white</Foreground></TrayButtonStyle>
     <TaskListStyle><Font>DejaVu Sans-8</Font><Background>#16242e</Background><Foreground>white</Foreground></TaskListStyle>
     <ClockStyle><Font>DejaVu Sans-10:bold</Font><Background>#16242e</Background><Foreground>white</Foreground></ClockStyle>
+    <!-- No tool tips: a finger does not hover, and they would cover what was just tapped. -->
+    <PopupStyle enabled="false"/>
     <MenuStyle><Font>DejaVu Sans-10</Font><Background>#16242e</Background><Foreground>white</Foreground></MenuStyle>
     <StartupCommand>/usr/lib/old-phone/keyboard start</StartupCommand>
     <StartupCommand>/usr/lib/pivuan/long-press start</StartupCommand>

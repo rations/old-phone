@@ -54,6 +54,11 @@ pivuan-long-press
 pivuan-icon-theme
 lxterminal
 jgmenu
+# files, pictures, screenshots. Not gvfs or udisks2: they would offer the phone's own storage for mounting.
+pcmanfm
+libfm-modules
+viewnior
+pivuan-screenshot
 fonts-dejavu-core
 
 # --- modem. ModemManager, rmtfs and 81voltd are our own builds (packages/build.sh), put in by build-rootfs.sh; the

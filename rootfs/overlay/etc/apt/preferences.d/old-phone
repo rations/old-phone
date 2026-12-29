@@ -9,7 +9,7 @@ Package: *
 Pin: release o=Pivuan
 Pin-Priority: 100
 
-Package: src:xlibre-server src:xserver-xlibre-input-libinput src:onboard xserver-xlibre-* onboard onboard-common onboard-data pivuan-long-press pivuan-icon-theme
+Package: src:xlibre-server src:xserver-xlibre-input-libinput src:onboard xserver-xlibre-* onboard onboard-common onboard-data pivuan-long-press pivuan-icon-theme pivuan-screenshot
 Pin: release o=Pivuan
 Pin-Priority: 600
 

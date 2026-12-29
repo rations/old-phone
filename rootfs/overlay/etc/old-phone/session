@@ -8,4 +8,6 @@ xset s off -dpms
 xsetroot -solid '#14171a'
 # Programs tell the on-screen keyboard through this when a text box is tapped.
 export GTK_MODULES=gail:atk-bridge NO_AT_BRIDGE=0
+# Our defaults for programs (files, pictures) come before the packages' own.
+export XDG_CONFIG_DIRS=/etc/old-phone/xdg:/etc/xdg XDG_CURRENT_DESKTOP=JWM
 exec dbus-run-session jwm -f /etc/old-phone/jwmrc

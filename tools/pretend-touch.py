@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Runs on the phone, as root: a pretend finger and power button, for tests without a hand on the phone.
 Put it there with: tools/devuan-shell.py --put tools/pretend-touch.py /run/touch.py
-  python3 /run/touch.py wake|power|state|hold:X,Y|X,Y ...   (1080x2460; the Menu button is at 90,2390)
-wake: light the screen and slide to unlock. state: are the touch devices off, and how many menus are open."""
+  python3 /run/touch.py wake|power|shot|state|hold:X,Y|X,Y ...   (1080x2460; the Menu button is at 90,2390)
+wake: light the screen and slide to unlock. shot: power and volume down together. state: are the touch devices off, and how many menus are open."""
 import glob, os, struct, subprocess, sys, time
 dev = next(d for d in sorted(glob.glob('/sys/class/input/event*')) if 'Touch' in open(d + '/device/name').read() and 'Pivuan' not in open(d + '/device/name').read())
 f = os.open('/dev/input/' + os.path.basename(dev), os.O_WRONLY)
@@ -23,6 +23,13 @@ def power():
     for v in (1, 0):
         os.write(p, struct.pack('qqHHi', 0, 0, 1, 116, v) + struct.pack('qqHHi', 0, 0, 0, 0, 0)); time.sleep(.1)
     time.sleep(1.5)
+def shot():
+    d = next(d for d in sorted(glob.glob('/sys/class/input/event*')) if 'resin' in open(d + '/device/name').read())
+    v = os.open('/dev/input/' + os.path.basename(d), os.O_WRONLY)
+    for on in (1, 0):
+        for f, c in ((p, 116), (v, 114)):
+            os.write(f, struct.pack('qqHHi', 0, 0, 1, c, on) + struct.pack('qqHHi', 0, 0, 0, 0, 0)); time.sleep(.06)
+    time.sleep(1)
 def hold():
     down(500, 1200); time.sleep(.9); up(); time.sleep(1.5); return menu()
 def slide(y):
@@ -46,6 +53,7 @@ def wake():
 for a in sys.argv[1:]:
     if a == 'wake': wake()
     elif a == 'power': power()
+    elif a == 'shot': shot()
     elif a == 'state': print(dark(), '; menus', menu())
     elif a.startswith('hold'): x, y = map(int, a[5:].split(',')); down(x, y); time.sleep(.9); up(); time.sleep(1.5)
     else: tap(*map(int, a.split(',')))
