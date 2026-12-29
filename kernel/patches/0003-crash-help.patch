@@ -1,0 +1,109 @@
+After a crash, go to the bootloader and not to Android, so that the crash log can
+be read. And show which CPUs are alive (oldphone.alive=1).
+
+Our own patch, only for finding faults. The first part needs a property in the
+device tree.
+
+diff -urN a/drivers/power/reset/Makefile b/drivers/power/reset/Makefile
+--- a/drivers/power/reset/Makefile	2026-12-28 22:36:55.232652889 +1000
++++ b/drivers/power/reset/Makefile	2026-12-28 22:36:55.252652890 +1000
+@@ -17,7 +17,7 @@
+ obj-$(CONFIG_POWER_RESET_MACSMC) += macsmc-reboot.o
+ obj-$(CONFIG_POWER_RESET_MSM) += msm-poweroff.o
+ obj-$(CONFIG_POWER_RESET_MT6323) += mt6323-poweroff.o
+-obj-$(CONFIG_POWER_RESET_QCOM_PON) += qcom-pon.o
++obj-$(CONFIG_POWER_RESET_QCOM_PON) += qcom-pon.o oldphone-alive.o
+ obj-$(CONFIG_POWER_RESET_OCELOT_RESET) += ocelot-reset.o
+ obj-$(CONFIG_POWER_RESET_ODROID_GO_ULTRA_POWEROFF) += odroid-go-ultra-poweroff.o
+ obj-$(CONFIG_POWER_RESET_PIIX4_POWEROFF) += piix4-poweroff.o
+diff -urN a/drivers/power/reset/oldphone-alive.c b/drivers/power/reset/oldphone-alive.c
+--- a/drivers/power/reset/oldphone-alive.c	1970-01-01 10:00:00.000000000 +1000
++++ b/drivers/power/reset/oldphone-alive.c	2026-12-28 22:36:55.240652889 +1000
+@@ -0,0 +1,54 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * oldphone.alive=1: every CPU says every 4 seconds that it is alive, and the
++ * first process shows where it is waiting. Only for finding faults.
++ */
++
++#include <linux/cpu.h>
++#include <linux/init.h>
++#include <linux/moduleparam.h>
++#include <linux/pid.h>
++#include <linux/sched/debug.h>
++#include <linux/sched/signal.h>
++#include <linux/timer.h>
++
++#undef MODULE_PARAM_PREFIX
++#define MODULE_PARAM_PREFIX "oldphone."
++
++static bool alive;
++module_param(alive, bool, 0444);
++
++static DEFINE_PER_CPU(struct timer_list, alive_timer);
++
++static void alive_tick(struct timer_list *t)
++{
++	unsigned int cpu = smp_processor_id();
++	struct task_struct *first;
++
++	pr_info("oldphone: cpu%u alive\n", cpu);
++	if (cpu == 0) {
++		rcu_read_lock();
++		first = pid_task(find_pid_ns(1, &init_pid_ns), PIDTYPE_PID);
++		if (first)
++			sched_show_task(first);
++		rcu_read_unlock();
++	}
++	mod_timer(t, jiffies + 4 * HZ);
++}
++
++static int __init alive_init(void)
++{
++	unsigned int cpu;
++
++	if (!alive)
++		return 0;
++	for_each_online_cpu(cpu) {
++		struct timer_list *t = per_cpu_ptr(&alive_timer, cpu);
++
++		timer_setup(t, alive_tick, TIMER_PINNED);
++		t->expires = jiffies + HZ + cpu * HZ / 10;
++		add_timer_on(t, cpu);
++	}
++	return 0;
++}
++subsys_initcall(alive_init);
+diff -urN a/drivers/power/reset/qcom-pon.c b/drivers/power/reset/qcom-pon.c
+--- a/drivers/power/reset/qcom-pon.c	2026-12-28 22:36:55.232652889 +1000
++++ b/drivers/power/reset/qcom-pon.c	2026-12-28 22:36:55.252652890 +1000
+@@ -3,6 +3,7 @@
+ 
+ #include <linux/delay.h>
+ #include <linux/errno.h>
++#include <linux/io.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+@@ -80,6 +81,21 @@
+ 		}
+ 	}
+ 
++	/*
++	 * Leave the note for "restart to the bootloader" now, as a reset by the
++	 * watchdog cannot. The stock kernel writes both places as well.
++	 */
++	if (of_property_read_bool(pdev->dev.of_node, "old-phone,bootloader-after-crash")) {
++		void __iomem *imem = ioremap(0x0c12565c, 4);
++
++		error = qcom_pon_reboot_mode_write(&pon->reboot_mode, 2);
++		if (imem) {
++			writel(0x77665500, imem);
++			iounmap(imem);
++		}
++		dev_info(&pdev->dev, "next restart goes to the bootloader (%d)\n", error);
++	}
++
+ 	platform_set_drvdata(pdev, pon);
+ 
+ 	return devm_of_platform_populate(&pdev->dev);

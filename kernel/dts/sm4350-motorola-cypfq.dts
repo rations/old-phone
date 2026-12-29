@@ -1,0 +1,721 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Motorola Moto G51 5G (XT2171-2, "cypfq")
+ *
+ * Follows the layout of sm4350-motorola-rhodec.dts (Moto G62 5G). The values
+ * come from the device tree that the bootloader of our own phone passes to the
+ * stock kernel, and the reserved pins from Motorola's kernel source.
+ *
+ * So far: screen, USB device mode, keys, crash log, the microSD slot, touch, battery and
+ * charging, and the modem. Everything else stays off until it is added and tested, one part at
+ * a time. The internal storage (UFS) is off on purpose, so nothing here can write to it.
+ */
+
+/dts-v1/;
+
+/* PMK8350 is configured to use SID6 instead of 0 */
+#define PMK8350_SID 6
+#define PM7250B_SID 2
+#define PM7250B_SID1 3
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include "sm4350.dtsi"
+#include "pm6125.dtsi"
+#include "pm7250b.dtsi"
+#include "pmk8350.dtsi"
+#include "pmr735a.dtsi"
+
+/* PM6125 PON is used and we can't have duplicate labels */
+/delete-node/ &pmk8350_pon;
+
+/ {
+	model = "Motorola Moto G51 5G";
+	compatible = "motorola,cypfq", "qcom,sm4350";
+	chassis-type = "handset";
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* The bootloader leaves its picture on; the panel itself is not touched. */
+		framebuffer: framebuffer@85200000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0x85200000 0 0xc00000>;
+			width = <1080>;
+			height = <2460>;
+			stride = <(1080 * 4)>;
+			format = "a8r8g8b8";
+			clocks = <&gcc GCC_DISP_AHB_CLK>,
+				 <&gcc GCC_DISP_HF_AXI_CLK>,
+				 <&gcc GCC_DISP_THROTTLE_CORE_CLK>,
+				 <&gcc GCC_DISP_GPLL0_DIV_CLK_SRC>;
+		};
+	};
+
+	/*
+	 * JK50, 5000 mAh, made by ATL. The stock kernel charges it to 4.40 V with up to 3 A;
+	 * we stay below both. The curve is the stock one for discharging at 25 degrees.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion-polymer";
+		charge-full-design-microamp-hours = <5000000>;
+		voltage-min-design-microvolt = <3400000>;
+		voltage-max-design-microvolt = <4400000>;
+		constant-charge-voltage-max-microvolt = <4350000>;
+		constant-charge-current-max-microamp = <2000000>;
+		factory-internal-resistance-micro-ohms = <120000>;
+		ocv-capacity-celsius = <25>;
+		ocv-capacity-table-0 = <4413000 100>, <4382200 98>, <4353700 96>, <4327700 94>,
+			<4304000 92>, <4280500 90>, <4256400 88>, <4232400 86>,
+			<4208700 84>, <4185200 82>, <4162000 80>, <4138800 78>,
+			<4116400 76>, <4095500 74>, <4075500 72>, <4054600 70>,
+			<4032200 68>, <4011000 66>, <3993300 64>, <3976500 62>,
+			<3956400 60>, <3932600 58>, <3910400 56>, <3891300 54>,
+			<3874300 52>, <3860500 50>, <3848800 48>, <3838200 46>,
+			<3828300 44>, <3819200 42>, <3810900 40>, <3803400 38>,
+			<3796300 36>, <3789700 34>, <3783400 32>, <3777200 30>,
+			<3771000 28>, <3764200 26>, <3756900 24>, <3749100 22>,
+			<3740900 20>, <3731600 18>, <3719700 16>, <3706400 14>,
+			<3693000 12>, <3687800 10>, <3686200 9>, <3684300 8>,
+			<3681000 7>, <3672100 6>, <3643900 5>, <3593100 4>,
+			<3527200 3>, <3434800 2>, <3302900 1>, <2798400 0>;
+	};
+
+	/* The modem data path wants bus speeds, for which this chip has no driver. */
+	dummy_icc: dummy-interconnect {
+		compatible = "qcom,rhodec-dummy-icc";
+		#interconnect-cells = <1>;
+	};
+
+	/* +5.5 V and -5.5 V for the panel, already on from the bootloader */
+	lcd_avdd: regulator-lcd-avdd {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_avdd";
+		regulator-min-microvolt = <5500000>;
+		regulator-max-microvolt = <5500000>;
+		regulator-enable-ramp-delay = <233>;
+		gpio = <&tlmm 84 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		pinctrl-0 = <&lcd_avdd_en>;
+		pinctrl-names = "default";
+	};
+
+	lcd_avee: regulator-lcd-avee {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_avee";
+		regulator-min-microvolt = <5500000>;
+		regulator-max-microvolt = <5500000>;
+		regulator-enable-ramp-delay = <233>;
+		gpio = <&tlmm 85 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		pinctrl-0 = <&lcd_avee_en>;
+		pinctrl-names = "default";
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		label = "gpio-keys";
+		pinctrl-0 = <&vol_up_n>;
+		pinctrl-names = "default";
+
+		key-volume-up {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&pmr735a_gpios 1 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+			linux,can-disable;
+		};
+	};
+
+	reserved-memory {
+		cont_splash_mem: splash@85200000 {
+			reg = <0 0x85200000 0 0xc00000>;
+			no-map;
+		};
+
+		/* mmi_annotate, tzlog_dump and wdog_cpuctx in the stock tree */
+		vendor_log_mem: vendor-log@aefa1000 {
+			reg = <0 0xaefa1000 0 0x5f000>;
+			no-map;
+		};
+
+		ramoops@af000000 {
+			compatible = "ramoops";
+			reg = <0 0xaf000000 0 0xbf800>;
+			record-size = <0x3f800>;
+			console-size = <0x40000>;
+			pmsg-size = <0x40000>;
+		};
+	};
+};
+
+/* 6 GB, exactly as the bootloader describes it. It cannot fill this in: see kernel/boot/stub.S. */
+&{/memory@80000000} {
+	reg = <0x0 0x80000000 0x0 0x3cc00000>,
+	      <0x0 0xc0000000 0x0 0x40000000>,
+	      <0x1 0x00000000 0x1 0x00000000>;
+};
+
+/* The graphics chip is not started yet. The display driver would wait for it, so it is off by name too. */
+&gpu {
+	status = "disabled";
+};
+
+&gpucc {
+	status = "disabled";
+};
+
+/* The screen. Until this driver has started, the bootloader's picture is used (the framebuffer above). */
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdda-supply = <&pm6125_l4>;
+	status = "okay";
+
+	/* The one in our phone is made by Tianma; others have one by CSOT, with other start commands. */
+	panel: panel@0 {
+		compatible = "motorola,cypfq-tianma-ili7807s";
+		reg = <0>;
+		vddi-supply = <&pm6125_l13>;
+		avdd-supply = <&lcd_avdd>;
+		avee-supply = <&lcd_avee>;
+		reset-gpios = <&pmr735a_gpios 2 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&panel_reset_n>;
+		pinctrl-names = "default";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	status = "okay";
+};
+
+&gpi_dma0 {
+	status = "okay";
+};
+
+&pm7250b_adc {
+	/* The battery's own sensor, 100 kOhm */
+	channel@4a {
+		reg = <ADC5_BAT_THERM_100K_PU>;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+		qcom,ratiometric;
+		label = "bat_therm";
+	};
+};
+
+&pmr735a_gpios {
+	/* released, so that taking the pin does not reset the panel */
+	panel_reset_n: panel-reset-n-state {
+		pins = "gpio2";
+		function = "normal";
+		power-source = <1>;
+		qcom,drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
+	vol_up_n: vol-up-n-state {
+		pins = "gpio1";
+		function = "normal";
+		power-source = <1>;
+		bias-pull-up;
+		input-enable;
+	};
+};
+
+/* During development: every restart leads to fastboot, where the rescue system can read the crash log. */
+&pm6125_pon {
+	old-phone,bootloader-after-crash;
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&qupv3_id_1 {
+	status = "okay";
+};
+
+&gpi_dma1 {
+	status = "okay";
+};
+
+/*
+ * Sound, after the G62, where it is reported to work, and checked against this phone's stock device tree and
+ * mixer_paths.xml. The same codec (WCD9370) with its reset on GPIO 83, and one speaker amplifier (AW88261, type 2113)
+ * instead of two. The earpiece is the codec's EAR output, not an amplifier. The microphone for calls is AMIC1.
+ * All of it appears once the audio processor runs.
+ */
+&i2c10 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	speaker_amp: audio-codec@34 {
+		compatible = "awinic,aw88261";
+		reg = <0x34>;
+		firmware-name = "qcom/sm4350/motorola/cypfq/aw88261_acf.bin";
+		#sound-dai-cells = <0>;
+		awinic,audio-channel = <0>;
+		sound-name-prefix = "Speaker";
+	};
+};
+
+&q6cvp {
+	status = "okay";
+};
+
+&q6cvs {
+	status = "okay";
+};
+
+&q6mvm {
+	status = "okay";
+};
+
+&swr0 {
+	status = "okay";
+
+	wcd937x_tx: codec@0,3 {
+		compatible = "sdw20217010a00";
+		reg = <0 3>;
+		qcom,tx-port-mapping = <1 1 2 3>;
+		/* 11 channels. A 12th, as in other device trees, silences the earpiece (kernel/patches/0009). */
+		qcom,tx-channel-mapping = /bits/ 8 <1 2 1 1 2 3 3 4 1 2 3>;
+	};
+};
+
+&swr1 {
+	status = "okay";
+
+	wcd937x_rx: codec@0,4 {
+		compatible = "sdw20217010a00";
+		reg = <0 4>;
+		qcom,rx-port-mapping = <1 2 3 4 5>;
+		qcom,rx-channel-mapping = /bits/ 8 <1 2 1 1 2 1 1 2>;
+	};
+};
+
+&vamacro {
+	status = "okay";
+};
+
+&rxmacro {
+	status = "okay";
+};
+
+&txmacro {
+	status = "okay";
+};
+
+/ {
+	wcd937x: audio-codec {
+		compatible = "qcom,wcd9370-codec";
+		reset-gpios = <&tlmm 83 GPIO_ACTIVE_LOW>;
+		vdd-rxtx-supply = <&pm6125_l9>;
+		vdd-px-supply = <&pm6125_l9>;
+		vdd-buck-supply = <&pm6125_l14>;
+		/* vdd-mic-bias: the stock device tree does not name it either */
+		qcom,micbias1-microvolt = <2800000>;
+		qcom,micbias2-microvolt = <2800000>;
+		qcom,micbias3-microvolt = <2800000>;
+		qcom,rx-device = <&wcd937x_rx>;
+		qcom,tx-device = <&wcd937x_tx>;
+		#sound-dai-cells = <1>;
+	};
+
+	sound {
+		compatible = "qcom,sm8250-sndcard";
+		model = "Motorola-G51";
+		pinctrl-0 = <&lpi_i2s2_active>;
+		pinctrl-names = "default";
+		audio-routing =
+			"IN1_HPHL", "HPHL_OUT",
+			"IN2_HPHR", "HPHR_OUT",
+			"AMIC1", "MIC BIAS1",
+			"AMIC2", "MIC BIAS2",
+			"AMIC3", "MIC BIAS3";
+
+		mm1-dai-link {
+			link-name = "MultiMedia1";
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+			};
+		};
+
+		mm2-dai-link {
+			link-name = "MultiMedia2";
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
+			};
+		};
+
+		/* open during a call; the sound itself does not pass through Linux */
+		voicemmode1-dai-link {
+			link-name = "VoiceMMode1";
+			cpu {
+				sound-dai = <&q6voicedai VOICEMMODE1>;
+			};
+		};
+
+		wcd-playback-dai-link {
+			link-name = "WCD Playback";
+			cpu {
+				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
+			};
+			codec {
+				sound-dai = <&wcd937x 0>, <&swr1 0>, <&rxmacro 0>;
+			};
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+
+		speaker-dai-link {
+			link-name = "Speaker Playback";
+			cpu {
+				sound-dai = <&q6afedai SECONDARY_MI2S_RX>;
+			};
+			codec {
+				sound-dai = <&speaker_amp>;
+			};
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+
+		wcd-capture-dai-link {
+			link-name = "WCD Capture";
+			cpu {
+				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
+			};
+			codec {
+				sound-dai = <&wcd937x 1>, <&swr0 0>, <&txmacro 0>;
+			};
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+	};
+};
+
+&pon_pwrkey {
+	status = "okay";
+};
+
+&pon_resin {
+	linux,code = <KEY_VOLUMEDOWN>;
+	status = "okay";
+};
+
+/*
+ * The modem does not start by itself. The init script old-phone-modem starts it, after the
+ * programs that serve it. Its firmware is a copy of this phone's own, on the card.
+ */
+&remoteproc_mss {
+	firmware-name = "qcom/sm4350/motorola/cypfq/modem.mdt";
+	status = "okay";
+};
+
+/* The audio and compute processors. Their firmware is on the card too, so the init script starts them. */
+&remoteproc_adsp {
+	firmware-name = "qcom/sm4350/motorola/cypfq/adsp.mdt";
+	status = "okay";
+};
+
+&remoteproc_cdsp {
+	firmware-name = "qcom/sm4350/motorola/cypfq/cdsp.mdt";
+	status = "okay";
+};
+
+/*
+ * Only the supplies that something here uses. Linux sets a supply to the bottom
+ * of its range when it starts, so each has the voltage the stock kernel uses.
+ */
+&rpm_requests {
+	regulators-0 {
+		compatible = "qcom,rpm-pm6125-regulators";
+
+		/* Wi-Fi: s5, l2, l16, l21 and l23, and l2 of the PMR735A. The voltages are those that the stock Wi-Fi driver asks for. */
+		pm6125_s5: s5 {
+			regulator-min-microvolt = <984000>;
+			regulator-max-microvolt = <984000>;
+		};
+
+		pm6125_l2: l2 {
+			regulator-min-microvolt = <1304000>;
+			regulator-max-microvolt = <1304000>;
+		};
+
+		pm6125_l16: l16 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		pm6125_l21: l21 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		pm6125_l23: l23 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		/* The video link and the logic of the panel, with the loads that the stock kernel asks for */
+		pm6125_l4: l4 {
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-allow-set-load;
+			regulator-system-load = <21800>;
+		};
+
+		pm6125_l13: l13 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-allow-set-load;
+			regulator-system-load = <32000>;
+		};
+
+		/* microSD signals: 2.96 V, or 1.8 V for the fast modes */
+		pm6125_l5: l5 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <2960000>;
+			regulator-allow-set-load;
+			regulator-system-load = <22000>;
+		};
+
+		pm6125_l7: l7 {
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <880000>;
+		};
+
+		/* sound codec (WCD9370), input and output */
+		pm6125_l9: l9 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-always-on;
+		};
+
+		/* sound codec, its supply for the outputs */
+		pm6125_l14: l14 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		pm6125_l10: l10 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		/* microSD card. The loads are the ones the stock kernel asks for. */
+		pm6125_l22: l22 {
+			regulator-min-microvolt = <2960000>;
+			regulator-max-microvolt = <2960000>;
+			regulator-allow-set-load;
+			regulator-system-load = <800000>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,rpm-pmr735a-regulators";
+
+		pmr735a_l2: l2 {
+			regulator-min-microvolt = <640000>;
+			regulator-max-microvolt = <640000>;
+		};
+
+		pmr735a_l7: l7 {
+			regulator-min-microvolt = <3080000>;
+			regulator-max-microvolt = <3080000>;
+		};
+	};
+};
+
+/* microSD, in the SIM tray */
+&sdhc_2 {
+	vmmc-supply = <&pm6125_l22>;
+	vqmmc-supply = <&pm6125_l5>;
+	cd-gpios = <&tlmm 94 GPIO_ACTIVE_HIGH>;
+
+	pinctrl-0 = <&sdc2_on_state &sdc2_card_det_on>;
+	pinctrl-1 = <&sdc2_off_state &sdc2_card_det_off>;
+	pinctrl-names = "default", "sleep";
+
+	status = "okay";
+};
+
+&soc {
+	/*
+	 * Data path of the modem, as on the Moto G62; the addresses, interrupts and streams are the
+	 * same in our own phone's tree. It needs firmware from the card, so the first attempt, at
+	 * boot, fails, and old-phone-modem tries again when the card is there.
+	 */
+	ipa: ipa@5840000 {
+		compatible = "qcom,sm4350-ipa";
+		reg = <0 0x5840000 0 0x8000>,
+		      <0 0x5850000 0 0x4ad0>,
+		      <0 0x5804000 0 0x23000>;
+		reg-names = "ipa-reg", "ipa-shared", "gsi";
+		interrupts-extended = <&intc GIC_SPI 257 IRQ_TYPE_LEVEL_HIGH>,
+				      <&intc GIC_SPI 259 IRQ_TYPE_LEVEL_HIGH>,
+				      <&ipa_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+				      <&ipa_smp2p_in 1 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "ipa", "gsi", "ipa-clock-query", "ipa-setup-ready";
+		iommus = <&apps_smmu 0x4a0 0x0>,
+			 <&apps_smmu 0x4a2 0x0>;
+		clocks = <&rpmcc RPM_SMD_IPA_CLK>;
+		clock-names = "core";
+		interconnects = <&dummy_icc 0 &dummy_icc 1>,
+				<&dummy_icc 0 &dummy_icc 1>;
+		interconnect-names = "memory", "config";
+		qcom,smem-states = <&ipa_smp2p_out 0>,
+				   <&ipa_smp2p_out 1>;
+		qcom,smem-state-names = "ipa-clock-enabled-valid", "ipa-clock-enabled";
+		qcom,gsi-loader = "self";
+		firmware-name = "qcom/sm4350/motorola/cypfq/ipa_fws.mdt";
+		memory-region = <&pil_ipa_fw_mem>;
+	};
+};
+
+&spi0 {
+	status = "okay";
+
+	/*
+	 * Touch part of the panel's own chip, an ILI7807S; this phone has the Tianma
+	 * panel. The clock is close to the 10 MHz that the stock driver sets.
+	 */
+	touchscreen@0 {
+		compatible = "ilitek,ili7807s-ts";
+		reg = <0>;
+		spi-max-frequency = <9600000>;
+		interrupts-extended = <&tlmm 22 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 21 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&touch_int_n &touch_reset_n>;
+		pinctrl-names = "default";
+		firmware-name = "ilitek/ili7807s-tianma.hex";
+		/* the same chip: touch starts again whenever the panel does */
+		panel = <&panel>;
+	};
+};
+
+&tlmm {
+	/*
+	 * Owned by the secure side; touching one resets the phone. The list for all
+	 * boards but rhodec and pnangn in Motorola's pinctrl-holi.c. Those two only
+	 * have 13 to 16.
+	 */
+	gpio-reserved-ranges = <13 4>, <45 2>, <56 2>;
+
+	/* The speaker amplifier's reset, released. Its driver does not know this pin. */
+	speaker-reset-hog {
+		gpio-hog;
+		gpios = <58 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "speaker-reset-n";
+	};
+
+	sdc2_card_det_on: sdc2-card-det-on-state {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	sdc2_card_det_off: sdc2-card-det-off-state {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	lcd_avdd_en: lcd-avdd-en-state {
+		pins = "gpio84";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	lcd_avee_en: lcd-avee-en-state {
+		pins = "gpio85";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	touch_int_n: touch-int-n-state {
+		pins = "gpio22";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+
+	touch_reset_n: touch-reset-n-state {
+		pins = "gpio21";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+};
+
+&usb_1 {
+	status = "okay";
+};
+
+/* Device mode only: the PM7250B's USB-C part has no node here yet. */
+&usb_1_dwc3 {
+	dr_mode = "peripheral";
+};
+
+&usb_1_hsphy {
+	vdd-supply = <&pm6125_l7>;
+	vdda-pll-supply = <&pm6125_l10>;
+	vdda-phy-dpdm-supply = <&pmr735a_l7>;
+	status = "okay";
+};
+
+&xo_board_clk {
+	clock-frequency = <19200000>;
+};
+
+&{/soc@0/spmi@1c40000/pmic@2} {
+	charger@1000 {
+		compatible = "qcom,pm7250b-charger";
+		reg = <0x1000>;
+		interrupts = <PM7250B_SID 0x13 0x4 IRQ_TYPE_EDGE_BOTH>;
+		io-channels = <&pm7250b_adc ADC5_BAT_THERM_100K_PU>,
+			      <&pm7250b_adc ADC5_USB_IN_V_16>;
+		io-channel-names = "battery-temperature", "usb-voltage";
+		monitored-battery = <&battery>;
+	};
+};
+
+/* Wi-Fi, a WCN3990 whose firmware runs on the modem: it appears once the modem runs. */
+&wifi {
+	vdd-0.8-cx-mx-supply = <&pmr735a_l2>;
+	vdd-1.8-xo-supply = <&pm6125_l16>;
+	vdd-1.3-rfa-supply = <&pm6125_l2>;
+	vdd-3.3-ch0-supply = <&pm6125_l23>;
+	vdd-3.3-ch1-supply = <&pm6125_l21>;
+	vdd-smps-supply = <&pm6125_s5>;
+	status = "okay";
+};

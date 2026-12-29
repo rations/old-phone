@@ -1,0 +1,33 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          81voltd
+# Required-Start:    $local_fs $syslog dbus
+# Required-Stop:     $local_fs dbus
+# X-Start-Before:    old-phone-modem modemmanager
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: lets the modem set up VoLTE through ModemManager
+### END INIT INFO
+. /lib/lsb/init-functions
+START=no DATA=no
+[ -r /etc/default/old-phone-modem ] && . /etc/default/old-phone-modem
+daemon=/usr/bin/81voltd pid=/run/81voltd.pid log=/var/log/old-phone/81voltd.log
+[ -x "$daemon" ] || exit 0
+case $1 in
+    start|forcestart)
+        [ "$1" = forcestart ] || { [ "$START" = yes ] && [ "$DATA" = yes ]; } || exit 0
+        log_daemon_msg 'VoLTE helper' '81voltd'
+        # Before the modem: the modem looks for this service only when its own VoLTE part starts (reported for the G62).
+        # It finds the modem by itself when ModemManager shows it later (version 1.2).
+        export G_MESSAGES_DEBUG=all   # what the modem asks for goes to the log, on the phone only
+        start-stop-daemon --start --quiet --oknodo --background --make-pidfile --pidfile "$pid" \
+            --output "$log" --exec "$daemon"
+        log_end_msg $? ;;
+    stop)
+        log_daemon_msg 'Stopping the VoLTE helper' '81voltd'
+        start-stop-daemon --stop --quiet --oknodo --retry 5 --pidfile "$pid" --remove-pidfile --exec "$daemon"
+        log_end_msg $? ;;
+    restart|force-reload) "$0" stop; "$0" forcestart ;;
+    status) status_of_proc -p "$pid" "$daemon" 81voltd ;;
+    *) echo "Usage: $0 {start|forcestart|stop|restart|status}" >&2; exit 2 ;;
+esac

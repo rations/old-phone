@@ -1,0 +1,40 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          old-phone-sound
+# Required-Start:    $local_fs $syslog udev
+# Required-Stop:     $local_fs
+# X-Start-Before:    old-phone-modem modemmanager
+# Default-Start:     2 3 4 5
+# Default-Stop:
+# Short-Description: the phone's audio processor and sound card
+# Description:       Starts the audio processor and waits for the sound card, which appears with it. It is not stopped:
+#                    calls need it, and the sound drivers do not all survive that.
+### END INIT INFO
+. /lib/lsb/init-functions
+START=no
+[ -r /etc/default/old-phone-sound ] && . /etc/default/old-phone-sound
+
+adsp() { for r in /sys/class/remoteproc/*; do case $(cat "$r/firmware" 2>/dev/null) in */adsp.mdt) echo "$r" ;; esac; done; }
+card() { grep -q 'Motorola-G51' /proc/asound/cards; }
+
+start() {
+    a=$(adsp)
+    [ -n "$a" ] || { log_failure_msg 'this kernel has no audio processor'; return 1; }
+    [ "$(cat "$a/state")" = running ] || echo start >"$a/state" || { log_failure_msg 'the audio processor did not start'; return 1; }
+    i=0
+    until card; do
+        i=$((i + 1)); [ "$i" -le 30 ] || { log_failure_msg 'the sound card did not appear'; return 1; }
+        sleep 1
+    done
+    /usr/lib/old-phone/call-sound off   # no call: what programs play goes to the loudspeaker
+}
+
+case $1 in
+    start|forcestart)
+        [ "$1" = forcestart ] || [ "$START" = yes ] || exit 0
+        log_daemon_msg 'Sound' 'old-phone'
+        start; log_end_msg $? ;;
+    stop|restart|force-reload) ;;
+    status) if card; then echo 'sound card: there'; else echo 'sound card: none'; exit 3; fi ;;
+    *) echo "Usage: $0 {start|forcestart|stop|restart|status}" >&2; exit 2 ;;
+esac

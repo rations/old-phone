@@ -1,0 +1,45 @@
+#!/rescue/busybox sh
+# Backup service on the second USB serial port. It answers these requests and has no way to write:
+#   HELLO word              OK word DEVICE
+#   LIST                    DISK name bytes / PART name disk partition-label bytes, then END
+#   SUM name                OK bytes sha256
+#   READ name offset bytes  the raw bytes
+# The computer asks for small blocks, one at a time. A long stream lost data in testing when the computer fell
+# behind, because USB serial has no reliable way to say "wait".
+export PATH=/rescue/bin
+port=/dev/ttyGS1
+exec <$port >$port 2>/dev/null
+stty raw -echo <$port
+
+device=$(tr ' ' '\n' </proc/cmdline | sed -n 's/^androidboot\.device=//p' | head -n 1)
+size() { blockdev --getsize64 "/dev/$1"; }
+known() { case $1 in ''|*[!A-Za-z0-9]*) return 1 ;; esac; [ -e "/sys/class/block/$1" ] && [ -b "/dev/$1" ]; }
+number() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+
+while read -r verb name offset bytes _; do
+    case $verb in
+        HELLO) echo "OK $name ${device:-unknown}" ;;
+        LIST)
+            for d in /sys/class/block/*; do
+                n=${d##*/}
+                case $n in ram*|loop*|zram*|dm-*) continue ;; esac
+                known "$n" || continue
+                [ "$(size "$n")" -gt 0 ] || continue    # an empty card slot, or a disk that is not in use
+                if [ -e "$d/partition" ]; then
+                    p=$(readlink -f "$d"); p=${p%/*}
+                    echo "PART $n ${p##*/} $(sed -n 's/^PARTNAME=//p' "$d/uevent" | tr ' ' '_') $(size "$n")"
+                else
+                    echo "DISK $n $(size "$n")"
+                fi
+            done
+            echo END ;;
+        SUM)
+            known "$name" || { echo 'ERR no such disk'; continue; }
+            sum=$(sha256sum "/dev/$name"); echo "OK $(size "$name") ${sum%% *}" ;;
+        READ)
+            known "$name" && number "$offset" && number "$bytes" || { echo 'ERR bad request'; continue; }
+            dd if="/dev/$name" bs=65536 iflag=skip_bytes,count_bytes skip="$offset" count="$bytes" ;;
+        '') ;;
+        *) echo 'ERR unknown request' ;;
+    esac
+done

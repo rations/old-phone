@@ -1,0 +1,15 @@
+# Private data: IMEI, SIM data, firmware, backups. Never commit.
+/private/
+# Working notes on this computer, not part of the project
+/CLAUDE.md
+/PLAN.md
+/.claude/
+# Build output
+/out/
+*.img
+__pycache__/
+# Editors
+.vscode/
+.idea/
+*~
+*.swp

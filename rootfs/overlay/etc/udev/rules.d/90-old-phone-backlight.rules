@@ -1,0 +1,3 @@
+# The video group (the owner is in it) may switch the light of the screen (bl_power, used by /usr/lib/old-phone/screen) and set how
+# bright it is. As Pivuan's 90-pivuan-backlight.rules, which only does the brightness.
+ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness /sys/class/backlight/%k/bl_power", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness /sys/class/backlight/%k/bl_power"

@@ -1,0 +1,28 @@
+wcd937x: do not write past the channel table when the device tree lists more channels
+
+Device trees list 12 microphone channels (qcm6490-idp and those copied from it), the driver has 11. The twelfth, 4,
+was written as 0x08 into the next table, over the channel of the earpiece and left headphone (WCD937X_HPH_L), which then
+stayed silent: port 1 was switched on with channel mask 0x08 instead of 0x01.
+
+--- a/sound/soc/codecs/wcd937x-sdw.c	2026-12-29 14:21:21.081874765 +1000
++++ b/sound/soc/codecs/wcd937x-sdw.c	2026-12-29 14:21:21.093874766 +1000
+@@ -1024,6 +1024,9 @@
+ 		pdev->prop.src_dpn_prop = wcd937x_dpn_prop;
+ 		wcd->ch_info = &wcd937x_sdw_tx_ch_info[0];
+ 
++		/* A longer list would overwrite what follows the table. */
++		master_ch_mask_size = min_t(int, master_ch_mask_size,
++					    ARRAY_SIZE(wcd937x_sdw_tx_ch_info));
+ 		for (i = 0; i < master_ch_mask_size; i++)
+ 			wcd->ch_info[i].master_ch_mask = WCD937X_SWRM_CH_MASK(master_ch_mask[i]);
+ 
+@@ -1041,6 +1044,9 @@
+ 		pdev->prop.sink_dpn_prop = wcd937x_dpn_prop;
+ 		wcd->ch_info = &wcd937x_sdw_rx_ch_info[0];
+ 
++		/* A longer list would overwrite what follows the table. */
++		master_ch_mask_size = min_t(int, master_ch_mask_size,
++					    ARRAY_SIZE(wcd937x_sdw_rx_ch_info));
+ 		for (i = 0; i < master_ch_mask_size; i++)
+ 			wcd->ch_info[i].master_ch_mask = WCD937X_SWRM_CH_MASK(master_ch_mask[i]);
+ 	}

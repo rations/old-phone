@@ -1,0 +1,53 @@
+--- a/src/mm-shared-qmi.c
++++ b/src/mm-shared-qmi.c
+@@ -3334,6 +3334,7 @@
+     GArray              *ext_information = NULL;
+     GArray              *slot_eids = NULL;
+     guint                i;
++    gboolean             active_has_card = FALSE;
+ 
+     self = g_task_get_source_object (task);
+     ctx  = g_task_get_task_data (task);
+@@ -3385,12 +3386,19 @@
+         g_autoptr(GError)               inner_error = NULL;
+         gboolean                        sim_active = FALSE;
+ 
+-        /* Store active slot info */
++        /* Store active slot info. Multi-SIM (DSDS) firmware reports every populated slot as
++         * ACTIVE at once; prefer the first active slot holding a card (the one host-side
++         * provisioning selects for the primary GW session), else the first active slot.
++         * Letting the last one win made the SIM object and the primary session disagree on
++         * the ICCID, and the SIM swap check then reprobed the modem forever. */
+         slot_status = &g_array_index (physical_slots, QmiPhysicalSlotStatusSlot, i);
+         if (slot_status->physical_slot_status == QMI_UIM_SLOT_STATE_ACTIVE) {
+             sim_active = TRUE;
+-            ctx->active_logical_id = slot_status->logical_slot;
+-            ctx->active_slot_number = i + 1;
++            if (!ctx->active_slot_number || (!active_has_card && slot_status->iccid->len)) {
++                ctx->active_logical_id = slot_status->logical_slot;
++                ctx->active_slot_number = i + 1;
++                active_has_card = !!slot_status->iccid->len;
++            }
+         }
+ 
+         if (!slot_status->iccid->len) {
+@@ -3552,8 +3560,17 @@
+         if (slot_status->physical_slot_status != QMI_UIM_SLOT_STATE_ACTIVE)
+             continue;
+ 
+-        active_logical_id = slot_status->logical_slot;
+-        active_slot_number = i + 1;
++        /* Multi-SIM firmware may have several slots ACTIVE: one already active is not
++         * switched, and otherwise only the first active logical slot is remapped. */
++        if (i + 1 == slot_number) {
++            active_logical_id = slot_status->logical_slot;
++            active_slot_number = i + 1;
++            break;
++        }
++        if (!active_logical_id) {
++            active_logical_id = slot_status->logical_slot;
++            active_slot_number = i + 1;
++        }
+     }
+ 
+     if (!active_logical_id) {

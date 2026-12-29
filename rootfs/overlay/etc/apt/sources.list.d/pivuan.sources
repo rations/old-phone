@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://rations.github.io/pivuan
+Suites: excalibur
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/pivuan-archive-keyring.gpg

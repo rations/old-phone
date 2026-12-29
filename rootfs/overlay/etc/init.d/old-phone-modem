@@ -1,0 +1,83 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          old-phone-modem
+# Required-Start:    $local_fs $syslog udev
+# Required-Stop:     $local_fs
+# Should-Start:      old-phone-usb
+# X-Start-Before:    modemmanager network-manager
+# X-Stop-After:      modemmanager 81voltd
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: the phone's modem and the programs that serve it
+# Description:       Serves the modem its files and settings, starts it and selects the SIM.
+#                    The settings are copies on the card, and rmtfs cannot write (see docs/SAFETY.md).
+### END INIT INFO
+. /lib/lsb/init-functions
+START=no DATA=no
+[ -r /etc/default/old-phone-modem ] && . /etc/default/old-phone-modem
+fw=/lib/firmware/qcom/sm4350/motorola/cypfq
+files=/var/lib/old-phone/radio
+rmtfs=/usr/lib/old-phone/rmtfs
+tftp=/usr/bin/tqftpserv
+[ -x "$tftp" ] || tftp=/usr/sbin/tqftpserv
+logs=/var/log/old-phone
+ipa=5840000.ipa ipa_driver=/sys/bus/platform/drivers/ipa
+
+modem() { for r in /sys/class/remoteproc/*; do case $(cat "$r/firmware" 2>/dev/null) in */modem.mdt) echo "$r" ;; esac; done; }
+state() { cat "$(modem)/state" 2>/dev/null; }
+
+start() {
+    for f in "$fw/modem.mdt" "$files/efs/modem_fs1" "$files/efs/modem_fs2" "$files/efs/modem_fsg" "$files/efs/modem_fsc" "$files/mpss" "$files/unit-info.bin"; do
+        [ -e "$f" ] || { log_failure_msg "missing: $f (tools/push-radio-files.sh)"; return 1; }
+    done
+    [ -n "$(modem)" ] || { log_failure_msg 'this kernel has no modem'; return 1; }
+    [ "$(state)" != running ] || { log_progress_msg 'runs already'; return 0; }
+    # This phone's hardware revision and radio variant. Without this record the modem resets the whole phone when it
+    # switches its radio on. It can be written once per start of Linux, and stays when only the modem restarts.
+    if [ ! -e /run/old-phone-unit-info ]; then
+        cat "$files/unit-info.bin" >/dev/mmi_unit_info || { log_failure_msg 'the unit record was not written'; return 1; }
+        touch /run/old-phone-unit-info
+    fi
+    mkdir -p "$logs"; chmod 750 "$logs"
+    if [ "$DATA" = yes ] && [ ! -e "$ipa_driver/$ipa" ]; then
+        echo "$ipa" >"$ipa_driver/bind" || { log_failure_msg 'the data path did not start'; return 1; }
+    fi
+    # What the modem writes goes to memory. It starts from the same copies every time.
+    rm -rf /run/old-phone-tftp; mkdir -m 700 /run/old-phone-tftp
+    cp -r "$files/mpss/." /run/old-phone-tftp/
+    [ -L /tmp/tqftpserv ] || [ ! -e /tmp/tqftpserv ] || rm -rf /tmp/tqftpserv
+    ln -sfn /run/old-phone-tftp /tmp/tqftpserv
+    start-stop-daemon --start --quiet --background --make-pidfile --pidfile /run/tqftpserv.pid \
+        --output "$logs/tqftpserv.log" --exec "$tftp" || return 1
+    # -s: starts the modem once its settings can be served, and stops it when this ends.
+    start-stop-daemon --start --quiet --background --make-pidfile --pidfile /run/rmtfs.pid \
+        --output "$logs/rmtfs.log" --exec "$rmtfs" -- -r -s -o "$files/efs" || return 1
+    i=0
+    while [ "$(state)" != running ]; do
+        i=$((i + 1)); [ "$i" -le 30 ] || { log_failure_msg "the modem did not start: $(state)"; return 1; }
+        sleep 1
+    done
+    /usr/lib/old-phone/select-sim >"$logs/select-sim.log" 2>&1 ||
+        log_progress_msg '(no SIM selected)'
+}
+
+stop() {
+    # INT makes rmtfs stop the modem in an orderly way and then end.
+    start-stop-daemon --stop --quiet --oknodo --signal INT --retry INT/15/TERM/5/KILL/2 --pidfile /run/rmtfs.pid --remove-pidfile
+    rc=$?
+    start-stop-daemon --stop --quiet --oknodo --retry 5 --pidfile /run/tqftpserv.pid --remove-pidfile
+    return $rc
+}
+
+case $1 in
+    start|forcestart)
+        [ "$1" = forcestart ] || [ "$START" = yes ] || exit 0
+        log_daemon_msg 'Modem' 'old-phone'
+        start; log_end_msg $? ;;
+    stop)
+        log_daemon_msg 'Stopping the modem' 'old-phone'
+        stop; log_end_msg $? ;;
+    restart|force-reload) "$0" stop; "$0" forcestart ;;
+    status) s=$(state); echo "modem: ${s:-none}"; [ "$s" = running ] ;;
+    *) echo "Usage: $0 {start|forcestart|stop|restart|status}" >&2; exit 2 ;;
+esac

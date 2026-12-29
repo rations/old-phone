@@ -1,0 +1,49 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          old-phone-usb
+# Required-Start:    $local_fs $syslog udev
+# Required-Stop:
+# Should-Start:      mountkernfs
+# X-Start-Before:    ssh
+# Default-Start:     2 3 4 5
+# Default-Stop:
+# Short-Description: USB serial login and network over the cable
+### END INIT INFO
+. /lib/lsb/init-functions
+gadgets=/sys/kernel/config/usb_gadget
+g=$gadgets/old-phone
+
+start() {
+    mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config || return 1
+    [ -d "$gadgets" ] || return 1
+    # Our initramfs may have set up USB already, under another name. Leave that one alone.
+    for u in "$gadgets"/*/UDC; do [ -s "$u" ] && [ -n "$(cat "$u")" ] && return 0; done
+    udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+    [ -n "$udc" ] || return 2
+    mkdir -p "$g/strings/0x409" "$g/functions/acm.gs0" "$g/functions/ncm.usb0" "$g/configs/c.1/strings/0x409" || return 1
+    echo 0x1d6b >"$g/idVendor"; echo 0x0104 >"$g/idProduct"
+    echo old-phone >"$g/strings/0x409/manufacturer"
+    echo 'old-phone Devuan' >"$g/strings/0x409/product"
+    echo devuan >"$g/strings/0x409/serialnumber"
+    echo 'serial and network' >"$g/configs/c.1/strings/0x409/configuration"
+    # Made-up, locally administered addresses, so that the computer sees the same interface every time.
+    echo 02:00:00:42:00:01 >"$g/functions/ncm.usb0/dev_addr"
+    echo 02:00:00:42:00:02 >"$g/functions/ncm.usb0/host_addr"
+    for f in acm.gs0 ncm.usb0; do
+        [ -e "$g/configs/c.1/$f" ] || ln -s "$g/functions/$f" "$g/configs/c.1/" || return 1
+    done
+    echo "$udc" >"$g/UDC" || return 1
+    ifup usb0
+}
+
+case $1 in
+    start)
+        log_daemon_msg 'USB serial and network' 'old-phone'
+        start; rc=$?
+        if [ "$rc" = 2 ]; then log_progress_msg '(no USB device controller)'; rc=0; fi
+        log_end_msg "$rc" ;;
+    # Not taken down: it may be the only way in.
+    stop|restart|force-reload) ;;
+    status) [ -n "$(cat "$g/UDC" 2>/dev/null)" ] ;;
+    *) echo "Usage: $0 {start|status}" >&2; exit 2 ;;
+esac

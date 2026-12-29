@@ -1,0 +1,5 @@
+#!/bin/sh
+# Opens the menu, or closes it if it is open:  menu [panel | pointer]    (after Pivuan's /usr/lib/pivuan/menu)
+pkill -u "$(id -u)" -x jgmenu && exit 0
+if [ "$1" = pointer ]; then exec jgmenu --config-file=/etc/old-phone/jgmenurc --at-pointer; fi
+exec jgmenu --config-file=/etc/old-phone/jgmenurc

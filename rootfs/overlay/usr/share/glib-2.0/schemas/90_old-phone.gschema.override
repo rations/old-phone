@@ -1,0 +1,4 @@
+# Programs tell the on-screen keyboard when a text box is tapped. Without this it asks at every start whether
+# to switch that on. build-rootfs.sh compiles the schemas again for it.
+[org.gnome.desktop.interface]
+toolkit-accessibility=true

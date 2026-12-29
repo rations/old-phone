@@ -1,0 +1,10 @@
+#!/bin/sh
+# Tells the modem to stay on 4G also while it cannot make calls ("data-centric", csps-2). As it comes, it is
+# "voice-centric": until VoLTE runs it leaves 4G after half a minute to look for 2G or 3G, which Australia no longer has.
+# Needed after every start of the modem. Waits for ModemManager to show the modem.
+i=0
+until timeout 10 mmcli -m any --3gpp-set-eps-ue-mode-operation=csps-2 >/dev/null 2>&1; do
+    i=$((i + 1)); [ "$i" -lt 40 ] || { echo 'the modem did not take the 4G setting'; exit 1; }
+    sleep 3
+done
+echo 'the modem stays on 4G'

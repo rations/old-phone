@@ -1,0 +1,11 @@
+#!/bin/sh
+# The programs of the desktop session.
+# About 395 dots per inch on the G51's screen; this gives large but not huge text.
+echo 'Xft.dpi: 260' | xrdb -merge
+# No blanking yet: without touch there would be no way to wake the screen.
+xset s off -dpms
+# The colour of the background picture, until JWM draws it
+xsetroot -solid '#14171a'
+# Programs tell the on-screen keyboard through this when a text box is tapped.
+export GTK_MODULES=gail:atk-bridge NO_AT_BRIDGE=0
+exec dbus-run-session jwm -f /etc/old-phone/jwmrc

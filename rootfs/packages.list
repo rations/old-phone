@@ -1,0 +1,72 @@
+# Packages for the phone's root filesystem. One per line; everything after # is a comment.
+# apt adds what these depend on. Recommended packages are not installed.
+
+# --- base: sysvinit, no systemd
+sysvinit-core
+init
+eudev
+elogind
+libpam-elogind
+dbus
+kmod
+procps
+psmisc
+e2fsprogs
+ca-certificates
+devuan-keyring
+locales
+tzdata
+sudo
+less
+nano
+usbutils
+alsa-utils
+sox
+libsox-fmt-mp3
+alsa-ucm-conf
+
+# --- network
+ifupdown
+iproute2
+iputils-ping
+netbase
+openssh-server
+chrony
+wpasupplicant
+network-manager
+
+# --- desktop: XLibre, the keyboard and long press come from the Pivuan repository
+xserver-xlibre-core
+xserver-xlibre-input-libinput
+seatd
+xinit
+x11-xserver-utils
+x11-xkb-utils
+xinput
+dbus-x11
+libgl1-mesa-dri
+jwm
+onboard
+at-spi2-core
+# Without it the keyboard does not come up by itself (Onboard only recommends it)
+gir1.2-atspi-2.0
+pivuan-long-press
+pivuan-icon-theme
+lxterminal
+jgmenu
+fonts-dejavu-core
+
+# --- modem. ModemManager, rmtfs and 81voltd are our own builds (packages/build.sh), put in by build-rootfs.sh; the
+# libraries here are what those need. Never add Debian's rmtfs: its service writes to the radio partitions
+# (docs/SAFETY.md). apt/preferences.d/old-phone blocks it.
+tqftpserv
+qrtr-tools
+libqmi-utils
+libmm-glib0
+libmbim-glib4
+libmbim-proxy
+libqrtr-glib0
+# --- the phone program (phone/phone.cpp)
+libgtk-3-0t64
+libsqlite3-0
+polkitd

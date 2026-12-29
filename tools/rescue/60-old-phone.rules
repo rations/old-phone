@@ -1,0 +1,4 @@
+# Lets the logged-in user open the serial ports of the old-phone rescue system, and keeps ModemManager
+# from sending modem commands to them. Install as /etc/udev/rules.d/60-old-phone.rules
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1d6b", ATTRS{idProduct}=="0104", ATTRS{manufacturer}=="old-phone", ENV{ID_MM_DEVICE_IGNORE}="1", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1d6b", ATTR{idProduct}=="0104", ATTR{manufacturer}=="old-phone", ENV{ID_MM_DEVICE_IGNORE}="1"

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Battery, charging, temperature and modem in a few lines. No numbers of the SIM or the phone.
+b=/sys/class/power_supply/battery u=/sys/class/power_supply/usb
+get() { cat "$1" 2>/dev/null; }
+per() { n=$(get "$1"); [ -n "$n" ] && echo $((n / $2)) || echo '?'; }
+if [ -d "$b" ]; then
+    echo "Battery:  $(get $b/capacity) %, $(get $b/status | tr 'A-Z' 'a-z'), $(per $b/voltage_now 1000) mV, $(per $b/current_now 1000) mA, $(per $b/temp 10) °C"
+    if [ "$(get $u/present)" = 1 ]; then echo "Cable:    $(per $u/voltage_now 1000) mV, up to $(per $u/input_current_limit 1000) mA"; else echo 'Cable:    none'; fi
+    c=$(get /sys/module/pm7250b_charger/parameters/control)
+    [ "$c" = Y ] && echo 'Charging: looked after by Linux' || echo 'Charging: only watched, not controlled by Linux'
+else
+    echo 'Battery:  this kernel cannot read it'
+fi
+hot=0; for z in /sys/class/thermal/thermal_zone*/temp; do t=$(get "$z"); [ "${t:-0}" -gt "$hot" ] && hot=$t; done
+echo "Hottest:  $((hot / 1000)) °C"
+m=$(for r in /sys/class/remoteproc/*; do case $(get "$r/firmware") in */modem.mdt) get "$r/state" ;; esac; done)
+echo "Modem:    ${m:-none}"
+if command -v mmcli >/dev/null && pidof ModemManager >/dev/null; then
+    LC_ALL=C timeout 10 mmcli -m any 2>/dev/null | sed -nE 's/^.*(  | )(state|signal quality|operator name|access tech|registration): +(.*)$/          \2: \3/p'
+fi
+exit 0

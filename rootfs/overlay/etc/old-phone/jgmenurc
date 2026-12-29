@@ -1,0 +1,44 @@
+# The look of the phone's menu (jgmenu): Pivuan's, larger for fingers. /usr/lib/old-phone/menu adds the place.
+stay_alive = 0
+csv_cmd = /usr/lib/old-phone/menu-items
+csv_name_format = %n
+position_mode = fixed
+menu_halign = left
+menu_valign = bottom
+menu_margin_x = 0
+# above the panel
+menu_margin_y = 140
+terminal_exec = lxterminal
+terminal_args = -e
+font = DejaVu Sans 27
+icon_theme = Pivuan
+icon_size = 64
+icon_text_spacing = 24
+item_height = 110
+item_padding_x = 16
+item_margin_x = 6
+item_margin_y = 2
+item_radius = 0
+menu_radius = 0
+menu_border = 4
+menu_width = 860
+menu_padding_top = 8
+menu_padding_right = 6
+menu_padding_bottom = 8
+menu_padding_left = 6
+sub_spacing = 1
+sep_height = 16
+# A finger does not hover: a tap opens what is below an item, and in the same window, as there is no room beside it.
+sub_hover_action = 0
+color_menu_bg = #16242e 100
+color_menu_border = #3a7ca5 100
+color_norm_bg = #16242e 0
+color_norm_fg = #ECECEC 100
+color_sel_bg = #3a7ca5 100
+color_sel_fg = #ffffff 100
+color_sel_border = #3a7ca5 100
+color_sep_fg = #5A5A5A 100
+color_title_fg = #ECECEC 100
+color_title_bg = #16242e 100
+color_title_border = #16242e 100
+color_scroll_ind = #ECECEC 40

@@ -1,0 +1,15 @@
+[connection]
+id=mobile-data
+uuid=6a1f3c52-8d0e-4b57-9a4b-2f5d0c7e4351
+type=gsm
+autoconnect=false
+
+[gsm]
+apn=live.vodafone.com
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=default

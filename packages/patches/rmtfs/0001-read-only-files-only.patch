@@ -1,0 +1,211 @@
+old-phone: read-only is the only mode. No option writes to the settings files or finds partitions.
+diff -ru a/rmtfs.c b/rmtfs.c
+--- a/rmtfs.c	2026-12-29 00:14:19.716965018 +1000
++++ b/rmtfs.c	2026-12-29 00:14:19.732965019 +1000
+@@ -497,14 +497,12 @@
+ int main(int argc, char **argv)
+ {
+ 	struct sigaction action;
+-	bool use_partitions = false;
+-	bool read_only = false;
+ 	int rprocfd = -1;
+ 	int ret;
+ 	int option;
+ 	const char *storage_root = NULL;
+ 
+-	while ((option = getopt(argc, argv, "o:Prsv")) != -1) {
++	while ((option = getopt(argc, argv, "o:rsv")) != -1) {
+ 		switch (option) {
+ 		/*
+ 		 * -o sets the directory where EFS images are stored,
+@@ -515,14 +513,8 @@
+ 			storage_root = optarg;
+ 			break;
+ 
+-		/* -P to find and use raw EFS partitions */
+-		case 'P':
+-			use_partitions = true;
+-			break;
+-
+-		/* -r to avoid writing to storage */
++		/* accepted and ignored: this build is always read-only */
+ 		case 'r':
+-			read_only = true;
+ 			break;
+ 
+ 		/* enable sync for the mss rproc instance */
+@@ -557,7 +549,7 @@
+ 	if (!rmem)
+ 		return 1;
+ 
+-	ret = storage_init(storage_root, read_only, use_partitions);
++	ret = storage_init(storage_root);
+ 	if (ret) {
+ 		fprintf(stderr, "failed to initialize storage system\n");
+ 		goto close_rmtfs_mem;
+diff -ru a/rmtfs.h b/rmtfs.h
+--- a/rmtfs.h	2026-12-29 00:14:19.716965018 +1000
++++ b/rmtfs.h	2026-12-29 00:14:19.732965019 +1000
+@@ -25,7 +25,7 @@
+ 
+ struct rmtfd;
+ 
+-int storage_init(const char *storage_root, bool read_only, bool use_partitions);
++int storage_init(const char *storage_root);
+ struct rmtfd *storage_open(unsigned node, const char *path);
+ struct rmtfd *storage_get(unsigned node, int caller_id);
+ void storage_close(struct rmtfd *rmtfd);
+diff -ru a/storage.c b/storage.c
+--- a/storage.c	2026-12-29 00:14:19.716965018 +1000
++++ b/storage.c	2026-12-29 00:14:19.732965019 +1000
+@@ -11,8 +11,6 @@
+ #define MAX_CALLERS 10
+ #define STORAGE_MAX_SIZE (16 * 1024 * 1024)
+ 
+-#define BY_PARTLABEL_PATH "/dev/disk/by-partlabel"
+-
+ #define MIN(x, y) ((x) < (y) ? (x) : (y))
+ 
+ struct partition {
+@@ -32,9 +30,11 @@
+ 	size_t shadow_len;
+ };
+ 
++/*
++ * old-phone: the files are only ever read. The modem's writes go to a copy in
++ * memory and are lost at the next start. There is no other mode in this build.
++ */
+ static const char *storage_dir = "/boot";
+-static int storage_read_only;
+-static int storage_use_partitions;
+ 
+ static const struct partition partition_table[] = {
+ 	{ "/boot/modem_fs1", "modem_fs1", "modemst1" },
+@@ -50,21 +50,13 @@
+ 
+ static int storage_populate_shadow_buf(struct rmtfd *rmtfd, const char *file);
+ 
+-int storage_init(const char *storage_root, bool read_only, bool use_partitions)
++int storage_init(const char *storage_root)
+ {
+ 	int i;
+ 
+ 	if (storage_root)
+ 		storage_dir = storage_root;
+ 
+-	if (use_partitions) {
+-		if (!storage_root)
+-			storage_dir = BY_PARTLABEL_PATH;
+-		storage_use_partitions = true;
+-	}
+-
+-	storage_read_only = read_only;
+-
+ 	for (i = 0; i < MAX_CALLERS; i++) {
+ 		rmtfds[i].id = i;
+ 		rmtfds[i].fd = -1;
+@@ -83,7 +75,6 @@
+ 	size_t pathlen;
+ 	int saved_errno;
+ 	int ret;
+-	int fd;
+ 	int i;
+ 
+ 	for (part = partition_table; part->path; part++) {
+@@ -114,34 +105,18 @@
+ 		return NULL;
+ 	}
+ 
+-	if (storage_use_partitions)
+-		file = part->partlabel;
+-	else
+-		file = part->actual;
++	file = part->actual;
+ 
+ 	pathlen = strlen(storage_dir) + strlen(file) + 2;
+ 	fspath = alloca(pathlen);
+ 	snprintf(fspath, pathlen, "%s/%s", storage_dir, file);
+-	if (!storage_read_only) {
+-		fd = open(fspath, O_RDWR);
+-		if (fd < 0) {
+-			saved_errno = errno;
+-			fprintf(stderr, "[storage] failed to open '%s' (requested '%s'): %s\n",
+-					fspath, part->path, strerror(saved_errno));
+-			errno = saved_errno;
+-			return NULL;
+-		}
+-		rmtfd->fd = fd;
+-		rmtfd->shadow_len = 0;
+-	} else {
+-		ret = storage_populate_shadow_buf(rmtfd, fspath);
+-		if (ret < 0) {
+-			saved_errno = errno;
+-			fprintf(stderr, "[storage] failed to open '%s' (requested '%s'): %s\n",
+-					fspath, part->path, strerror(saved_errno));
+-			errno = saved_errno;
+-			return NULL;
+-		}
++	ret = storage_populate_shadow_buf(rmtfd, fspath);
++	if (ret < 0) {
++		saved_errno = errno;
++		fprintf(stderr, "[storage] failed to open '%s' (requested '%s'): %s\n",
++				fspath, part->path, strerror(saved_errno));
++		errno = saved_errno;
++		return NULL;
+ 	}
+ 
+ 	rmtfd->node = node;
+@@ -200,15 +175,11 @@
+ {
+ 	ssize_t n;
+ 
+-	if (!storage_read_only) {
+-		n = pread(rmtfd->fd, buf, nbyte, offset);
+-	} else {
+-		n = MIN((ssize_t)nbyte, (ssize_t)rmtfd->shadow_len - offset);
+-		if (n > 0)
+-			memcpy(buf, (char*)rmtfd->shadow_buf + offset, n);
+-		else
+-			n = 0;
+-	}
++	n = MIN((ssize_t)nbyte, (ssize_t)rmtfd->shadow_len - offset);
++	if (n > 0)
++		memcpy(buf, (char*)rmtfd->shadow_buf + offset, n);
++	else
++		n = 0;
+ 
+ 	if (n < nbyte)
+ 		memset((char*)buf + n, 0, nbyte - n);
+@@ -221,9 +192,6 @@
+ 	size_t new_len = offset + nbyte;
+ 	void *new_buf;
+ 
+-	if (!storage_read_only)
+-		return pwrite(rmtfd->fd, buf, nbyte, offset);
+-
+ 	if (new_len >= STORAGE_MAX_SIZE) {
+ 		fprintf(stderr, "write to %zd bytes exceededs max size\n", new_len);
+ 		errno = -EINVAL;
+@@ -248,10 +216,7 @@
+ 
+ int storage_sync(struct rmtfd *rmtfd)
+ {
+-	if (storage_read_only)
+-		return 0;
+-	
+-	return fdatasync(rmtfd->fd);
++	return 0;
+ }
+ 
+ static int storage_populate_shadow_buf(struct rmtfd *rmtfd, const char *file)
+@@ -281,7 +246,9 @@
+ 	}
+ 
+ 	n = read(fd, buf, len);
+-	if (n < 0) {
++	if (n != len) {
++		free(buf);
++		errno = EIO;
+ 		ret = -1;
+ 		goto err_close_fd;
+ 	}

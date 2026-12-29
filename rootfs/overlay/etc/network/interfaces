@@ -1,0 +1,8 @@
+auto lo
+iface lo inet loopback
+
+# The USB cable. The old-phone-usb init script creates usb0 and brings it up. The computer uses 172.16.42.2/24.
+iface usb0 inet static
+    address 172.16.42.1/24
+
+source /etc/network/interfaces.d/*

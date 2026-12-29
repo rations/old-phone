@@ -1,0 +1,118 @@
+Lets the sound of a call be led elsewhere during the call: SIGUSR1 closes the devices, SIGUSR2 opens them again.
+
+--- a/q6voiced.c	2026-12-29 14:49:53.085966196 +1000
++++ b/q6voiced.c	2026-12-29 14:49:53.097966197 +1000
+@@ -1,13 +1,19 @@
+ // SPDX-License-Identifier: MIT
++#include <errno.h>
++#include <poll.h>
++#include <signal.h>
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <dbus/dbus.h>
+ #include <string.h>
++#include <sys/signalfd.h>
++#include <unistd.h>
+ #include <alsa/asoundlib.h>
+ 
+ struct q6voiced {
+ 	char card[64];
+ 	snd_pcm_t *tx, *rx;
++	bool call, paused;
+ };
+ 
+ static void q6voiced_open(struct q6voiced *v)
+@@ -58,6 +64,15 @@
+ 	printf("PCM devices were closed.\n");
+ }
+ 
++/* Open while there is a call, except while the sound is being led elsewhere. */
++static void q6voiced_update(struct q6voiced *v)
++{
++	if (v->call && !v->paused)
++		q6voiced_open(v);
++	else
++		q6voiced_close(v);
++}
++
+ /* See ModemManager-enums.h */
+ enum MMCallState {
+ 	MM_CALL_STATE_DIALING		= 1,
+@@ -86,9 +101,9 @@
+ 	// Check if the message is a signal from the correct interface and with the correct name
+ 	// TODO: Should we also check the call state for oFono?
+ 	if (dbus_message_is_signal(msg, "org.ofono.VoiceCallManager", "CallAdded")) {
+-		q6voiced_open(v);
++		v->call = true;
+ 	} else if (dbus_message_is_signal(msg, "org.ofono.VoiceCallManager", "CallRemoved")) {
+-		q6voiced_close(v);
++		v->call = false;
+ 	} else if (dbus_message_is_signal(msg, "org.freedesktop.ModemManager1.Call", "StateChanged")) {
+ 		/*
+ 		 * For ModemManager call objects are created in advance
+@@ -107,9 +122,9 @@
+ 			return; /* No change */
+ 
+ 		if (mm_state_is_active(new_state))
+-			q6voiced_open(v);
++			v->call = true;
+ 		else if (mm_state_is_active(old_state) && !mm_state_is_active(new_state))
+-			q6voiced_close(v);
++			v->call = false;
+ 	}
+ }
+ 
+@@ -131,6 +146,18 @@
+ 	// See: http://web.archive.org/web/20100309103206/http://dbus.freedesktop.org/doc/dbus/libdbus-tutorial.html
+ 	// "Receiving a Signal"
+ 
++	/*
++	 * The kernel fixes the ports of a call when the devices are opened. To lead a call elsewhere:
++	 * SIGUSR1 closes them, then the mixer is set, and SIGUSR2 opens them again if there is a call.
++	 */
++	sigset_t set;
++	sigemptyset(&set);
++	sigaddset(&set, SIGUSR1);
++	sigaddset(&set, SIGUSR2);
++	sigprocmask(SIG_BLOCK, &set, NULL);
++	int sig = signalfd(-1, &set, SFD_NONBLOCK | SFD_CLOEXEC);
++	setvbuf(stdout, NULL, _IOLBF, 0);
++
+ 	dbus_error_init(&err);
+ 
+ 	conn = dbus_bus_get(DBUS_BUS_SYSTEM, &err);
+@@ -151,10 +178,12 @@
+ 		return 1;
+ 	}
+ 
+-	// Loop listening for signals being emmitted
+-	while (dbus_connection_read_write(conn, -1)) {
+-		// We need to process all received messages
+-		while (msg = dbus_connection_pop_message(conn)) {
++	int bus;
++	if (sig < 0 || !dbus_connection_get_unix_fd(conn, &bus))
++		return 1;
++
++	while (dbus_connection_read_write(conn, 0)) {
++		while ((msg = dbus_connection_pop_message(conn))) {
+ 			handle_signal(&v, msg, &err);
+ 			if (dbus_error_is_set(&err)) {
+ 				fprintf(stderr, "Failed to handle signal: %s\n", err.message);
+@@ -163,6 +192,17 @@
+ 
+ 			dbus_message_unref(msg);
+ 		}
++
++		struct signalfd_siginfo si;
++		while (read(sig, &si, sizeof(si)) == sizeof(si)) {
++			v.paused = si.ssi_signo == SIGUSR1;
++			q6voiced_update(&v);
++		}
++		q6voiced_update(&v);
++
++		struct pollfd fds[] = {{ .fd = bus, .events = POLLIN }, { .fd = sig, .events = POLLIN }};
++		if (poll(fds, 2, -1) < 0 && errno != EINTR)
++			return 1;
+ 	}
+ 
+ 	return 0;

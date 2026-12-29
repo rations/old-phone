@@ -1,0 +1,5 @@
+# old-phone-modem: start the modem when the phone starts? "no" until it is tested on this phone.
+# By hand: old-phone-modem works with "service old-phone-modem forcestart".
+START=no
+# The modem's data path (IPA). Without it: signal and texts, but no internet and no VoLTE.
+DATA=no

@@ -1,0 +1,163 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+ "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<!-- The categories of the phone's menu, after Pivuan's. A program goes by the Categories= line of its .desktop file. -->
+<Menu>
+    <Name>Applications</Name>
+    <DefaultAppDirs/>
+    <DefaultDirectoryDirs/>
+
+    <Layout>
+        <Menuname>Accessories</Menuname>
+        <Menuname>Audio</Menuname>
+        <Menuname>Video</Menuname>
+        <Menuname>Development</Menuname>
+        <Menuname>Education</Menuname>
+        <Menuname>Games</Menuname>
+        <Menuname>Graphics</Menuname>
+        <Menuname>Internet</Menuname>
+        <Menuname>Office</Menuname>
+        <Menuname>Settings</Menuname>
+        <Menuname>System</Menuname>
+        <Merge type="menus"/>
+        <Merge type="files"/>
+    </Layout>
+
+        <Menu>
+        <Name>Accessories</Name>
+        <Directory>old-phone-accessories.directory</Directory>
+        <Include>
+            <And>
+                <Category>Utility</Category>
+                <Not><Category>System</Category></Not>
+                <Not><Category>Settings</Category></Not>
+            </And>
+        </Include>
+        <Exclude>
+            <Filename>onboard.desktop</Filename>
+            <Filename>onboard-settings.desktop</Filename>
+            <Filename>lxterminal.desktop</Filename>
+        </Exclude>
+    </Menu>
+
+        <Menu>
+        <Name>Audio</Name>
+        <Directory>old-phone-audio.directory</Directory>
+        <Include>
+            <And>
+                <Or>
+                    <Category>Audio</Category>
+                    <Category>AudioVideo</Category>
+                </Or>
+                <Not>
+                    <And>
+                        <Category>Video</Category>
+                        <Or>
+                            <Category>Player</Category>
+                            <Not><Category>Audio</Category></Not>
+                        </Or>
+                    </And>
+                </Not>
+            </And>
+        </Include>
+    </Menu>
+
+    <Menu>
+        <Name>Video</Name>
+        <Directory>old-phone-video.directory</Directory>
+        <Include>
+            <And>
+                <Category>Video</Category>
+                <Or>
+                    <Category>Player</Category>
+                    <Not><Category>Audio</Category></Not>
+                </Or>
+            </And>
+        </Include>
+    </Menu>
+
+    <Menu>
+        <Name>Development</Name>
+        <Directory>old-phone-development.directory</Directory>
+        <Include>
+            <Category>Development</Category>
+        </Include>
+    </Menu>
+
+    <Menu>
+        <Name>Education</Name>
+        <Directory>old-phone-education.directory</Directory>
+        <Include>
+            <Or>
+                <Category>Education</Category>
+                <Category>Science</Category>
+            </Or>
+        </Include>
+    </Menu>
+
+    <Menu>
+        <Name>Games</Name>
+        <Directory>old-phone-games.directory</Directory>
+        <Include>
+            <Category>Game</Category>
+        </Include>
+    </Menu>
+
+    <Menu>
+        <Name>Graphics</Name>
+        <Directory>old-phone-graphics.directory</Directory>
+        <Include>
+            <Category>Graphics</Category>
+        </Include>
+    </Menu>
+
+    <Menu>
+        <Name>Internet</Name>
+        <Directory>old-phone-internet.directory</Directory>
+        <Include>
+            <Category>Network</Category>
+        </Include>
+        <Exclude>
+            <Filename>phone-app.desktop</Filename>
+        </Exclude>
+    </Menu>
+
+    <Menu>
+        <Name>Office</Name>
+        <Directory>old-phone-office.directory</Directory>
+        <Include>
+            <Category>Office</Category>
+        </Include>
+    </Menu>
+
+    <Menu>
+        <Name>Settings</Name>
+        <Directory>old-phone-settings.directory</Directory>
+        <Include>
+            <And>
+                <Category>Settings</Category>
+                <Not><Category>Audio</Category></Not>
+            </And>
+        </Include>
+        <Exclude>
+            <Filename>pcmanfm-desktop-pref.desktop</Filename>
+            <Filename>wine-winecfg.desktop</Filename>
+            <Filename>wine-uninstaller.desktop</Filename>
+            <Filename>configng.desktop</Filename>
+        </Exclude>
+    </Menu>
+
+    <Menu>
+        <Name>System</Name>
+        <Directory>old-phone-system.directory</Directory>
+        <Include>
+            <And>
+                <Category>System</Category>
+                <Not><Category>Settings</Category></Not>
+            </And>
+        </Include>
+        <Exclude>
+            <Filename>jgmenu.desktop</Filename>
+            <Filename>lxterminal.desktop</Filename>
+        </Exclude>
+    </Menu>
+</Menu>

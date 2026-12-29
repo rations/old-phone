@@ -1,0 +1,155 @@
+ilitek_tddi_spi: start touch after the panel, each time
+
+Touch and panel are one chip. The panel driver resets it and takes its power away, and then the touch program is
+gone. With a "panel" in the device tree, touch follows it: loaded again when the panel is on, silent when it is off.
+
+--- a/drivers/input/touchscreen/ilitek_tddi_spi.c
++++ b/drivers/input/touchscreen/ilitek_tddi_spi.c
+@@ -27,6 +27,9 @@
+ #include <linux/spi/spi.h>
+ #include <linux/unaligned.h>
+ #include <linux/vmalloc.h>
++#include <linux/workqueue.h>
++
++#include <drm/drm_panel.h>
+ 
+ #define ILI_SPI_WRITE		0x82
+ #define ILI_SPI_READ		0x83
+@@ -75,6 +78,9 @@
+ 	u16 height;
+ 	bool ice;
+ 	unsigned int reloads;
++	struct drm_panel_follower follower;
++	struct work_struct start_work;
++	bool running;	/* with a panel: the interrupt is on */
+ 	u8 *tx;
+ 	u8 *rx;
+ };
+@@ -430,6 +436,72 @@
+ 	return IRQ_HANDLED;
+ }
+ 
++/*
++ * The panel is the same chip. It loses the touch program when the panel driver resets it or switches it off,
++ * so touch starts again after the panel each time, in the background: loading takes a while.
++ */
++static void ili_start_work(struct work_struct *work)
++{
++	struct ili_ts *ts = container_of(work, struct ili_ts, start_work);
++	int ret;
++
++	ret = ili_start(ts);
++	if (ret) {
++		dev_err(&ts->spi->dev, "the touch controller does not start: %d\n", ret);
++		return;
++	}
++	ts->reloads = 0;
++	ts->running = true;
++	enable_irq(ts->spi->irq);
++	dev_dbg(&ts->spi->dev, "touch controller running\n");
++}
++
++static int ili_panel_enabled(struct drm_panel_follower *follower)
++{
++	struct ili_ts *ts = container_of(follower, struct ili_ts, follower);
++
++	schedule_work(&ts->start_work);
++	return 0;
++}
++
++static int ili_panel_disabling(struct drm_panel_follower *follower)
++{
++	struct ili_ts *ts = container_of(follower, struct ili_ts, follower);
++
++	cancel_work_sync(&ts->start_work);
++	if (ts->running) {
++		ts->running = false;
++		disable_irq(ts->spi->irq);
++		/* No finger stays down while the screen is off. */
++		input_mt_sync_frame(ts->input);
++		input_sync(ts->input);
++	}
++	return 0;
++}
++
++/* The chip is about to lose its power: no voltage on its pin then. */
++static int ili_panel_unpreparing(struct drm_panel_follower *follower)
++{
++	struct ili_ts *ts = container_of(follower, struct ili_ts, follower);
++
++	gpiod_set_value_cansleep(ts->reset, 1);
++	return 0;
++}
++
++static const struct drm_panel_follower_funcs ili_follower_funcs = {
++	.panel_enabled = ili_panel_enabled,
++	.panel_disabling = ili_panel_disabling,
++	.panel_unpreparing = ili_panel_unpreparing,
++};
++
++static void ili_unfollow(void *data)
++{
++	struct ili_ts *ts = data;
++
++	drm_panel_remove_follower(&ts->follower);
++	cancel_work_sync(&ts->start_work);
++}
++
+ static void ili_free_image(void *image)
+ {
+ 	vfree(image);
+@@ -441,6 +513,7 @@
+ 	const struct firmware *fw;
+ 	const char *name;
+ 	struct ili_ts *ts;
++	bool follow = drm_is_panel_follower(dev);
+ 	int ret;
+ 
+ 	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
+@@ -475,13 +548,15 @@
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "bad firmware %s\n", name);
+ 
+-	/* Held in reset until ili_start() */
+-	ts->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	/* Held in reset until ili_start(). With a panel that is up to its driver. */
++	ts->reset = devm_gpiod_get(dev, "reset", follow ? GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ts->reset))
+ 		return dev_err_probe(dev, PTR_ERR(ts->reset), "no reset pin\n");
+-	ret = ili_start(ts);
+-	if (ret)
+-		return dev_err_probe(dev, ret, "the touch controller does not start\n");
++	if (!follow) {
++		ret = ili_start(ts);
++		if (ret)
++			return dev_err_probe(dev, ret, "the touch controller does not start\n");
++	}
+ 
+ 	ts->input = devm_input_allocate_device(dev);
+ 	if (!ts->input)
+@@ -500,12 +575,22 @@
+ 		return ret;
+ 
+ 	/* The edge comes from the device tree. */
+-	ret = devm_request_threaded_irq(dev, spi->irq, NULL, ili_irq, IRQF_ONESHOT,
++	ret = devm_request_threaded_irq(dev, spi->irq, NULL, ili_irq,
++					IRQF_ONESHOT | (follow ? IRQF_NO_AUTOEN : 0),
+ 					dev_name(dev), ts);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "no interrupt\n");
+-	dev_info(dev, "touch controller running\n");
+-	return 0;
++	if (!follow) {
++		dev_info(dev, "touch controller running\n");
++		return 0;
++	}
++
++	INIT_WORK(&ts->start_work, ili_start_work);
++	ts->follower.funcs = &ili_follower_funcs;
++	ret = drm_panel_add_follower(dev, &ts->follower);
++	if (ret)
++		return dev_err_probe(dev, ret, "no panel to follow\n");
++	return devm_add_action_or_reset(dev, ili_unfollow, ts);
+ }
+ 
+ static const struct of_device_id ili_of_match[] = {

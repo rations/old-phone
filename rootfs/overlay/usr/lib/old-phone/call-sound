@@ -1,0 +1,90 @@
+#!/bin/sh
+# Leads the sound of calls to the earpiece or the loudspeaker, and takes the microphone. The settings are those of this
+# phone's stock mixer_paths.xml; HPHL, CLSH PA and ADC1 Switch open the codec's data channels, which Android's driver does
+# by itself. The call itself is opened by q6voiced; its sound does not pass through Linux.
+#   call-sound earpiece | speaker    before a call, or during one
+#   call-sound off                   no call: what programs play goes to the loudspeaker
+#   call-sound earpiece | speaker | off volume     only the volume
+# The volumes, 0 to 100: EARPIECE and SPEAKER (calls), SYSTEM (programs, ringing).
+# TEST=1: the same for sound that Linux plays and records itself (hw:MotorolaG51,0 and ,1), without a call.
+card=MotorolaG51 q6voiced=
+set_all() { while read -r value name; do [ -z "$name" ] || echo "cset name='$name' $value"; done | amixer -q -c "$card" -s; }
+
+# The loudspeaker's own scale: 360 is 0 dB, 4 steps are 1 dB; used from -30 to -2 dB, and 0 is silence.
+# The earpiece's: 84 is 0 dB, 1 step is 1 dB; used from -27 to +3 dB.
+loudness() { if [ "$1" -gt 0 ]; then echo $((240 + $1 * 112 / 100)); else echo "$2"; fi; }
+system_volume=$(loudness "${SYSTEM:-70}" 0) speaker_volume=$(loudness "${SPEAKER:-70}" 240)
+earpiece_volume=$((57 + ${EARPIECE:-60} * 30 / 100))
+voice=${TEST:+0}; voice=${voice:-1}; own=$((1 - voice))
+
+# microphone bottom | top | none. On the loudspeaker the top one is used, as in Android: it is far from the loudspeaker and
+# hears 21 dB less of it (measured). Used alone, each microphone arrives as SWR_MIC0.
+# Both go off before one goes on: when the driver switches a microphone off, it stops a clock that the other one needs too,
+# and that one is then silent (tools/test-call-mic.sh).
+# REMOVER: 69488 is none, 69489 the audio processor's own echo and noise remover (0x10f71). It ran in the first call in which
+# the other person heard nothing on the loudspeaker, so it is off until it has been tried by itself.
+microphone() {
+    bottom=0 top=0 remover=69488
+    case $1 in bottom) bottom=1 ;; top) top=1 remover=${REMOVER:-69488} ;; esac
+    set_all <<S
+0 ADC1 Switch
+0 ADC1_MIXER Switch
+0 ADC2 Switch
+0 ADC2_MIXER Switch
+SWR_MIC TX DEC0 MUX
+SWR_MIC0 TX SMIC MUX0
+$((bottom + top)) TX_AIF1_CAP Mixer DEC0
+$bottom ADC1_MIXER Switch
+$bottom ADC1 Switch
+INP3 ADC2 MUX
+$top ADC2_MIXER Switch
+$top ADC2 Switch
+12 ADC1 Volume
+12 ADC2 Volume
+84 TX_DEC0 Volume
+$remover VoiceMMode1 TX Topology
+$(((bottom + top) * voice)) VoiceMMode1 Capture Mixer TX_CODEC_DMA_TX_3
+$(((bottom + top) * own)) MultiMedia2 Mixer TX_CODEC_DMA_TX_3
+S
+}
+earpiece() {
+    set_all <<S
+$earpiece_volume RX_RX0 Digital Volume
+$( [ "$1" = 1 ] && echo AIF1_PB || echo ZERO) RX_MACRO RX0 MUX
+$( [ "$1" = 1 ] && echo RX0 || echo ZERO) RX INT0_1 MIX1 INP0
+CLSH_DSM_OUT RX INT0 DEM MUX
+RX1 RDAC3_MUX
+$1 HPHL Switch
+$1 CLSH PA Switch
+$1 EAR_RDAC Switch
+$1 RX_EAR Mode Switch
+$(($1 * voice)) RX_CODEC_DMA_RX_0 Voice Mixer VoiceMMode1
+$(($1 * own)) RX_CODEC_DMA_RX_0 Audio Mixer MultiMedia1
+S
+}
+# speaker CALL PROGRAMS VOLUME
+speaker() {
+    set_all <<S
+$3 Speaker PCM Playback Volume
+$1 SEC_MI2S_RX Voice Mixer VoiceMMode1
+$2 SEC_MI2S_RX Audio Mixer MultiMedia1
+S
+}
+# The kernel ties a call to its outputs when the call's sound is opened, and the loudspeaker's amplifier only starts once
+# there is a signal: so q6voiced closes the sound, and opens it again after the change.
+closed() { ! grep -qsv closed "/proc/asound/$card/pcm2p/sub0/status" "/proc/asound/$card/pcm2c/sub0/status"; }
+pause() {
+    q6voiced=$(pgrep -x q6voiced) || return 0
+    kill -USR1 $q6voiced && trap 'kill -USR2 $q6voiced' EXIT
+    i=0; until closed || [ $i -ge 50 ]; do i=$((i + 1)); sleep 0.02; done
+}
+
+case $1-$2 in
+    earpiece-volume) echo "$earpiece_volume RX_RX0 Digital Volume" | set_all ;;
+    speaker-volume) echo "$speaker_volume Speaker PCM Playback Volume" | set_all ;;
+    off-volume) echo "$system_volume Speaker PCM Playback Volume" | set_all ;;
+    earpiece-) pause; speaker 0 0 "$speaker_volume"; earpiece 1; microphone bottom ;;
+    speaker-) pause; earpiece 0; speaker $voice $own "$speaker_volume"; microphone top ;;
+    off-) pause; earpiece 0; microphone none; speaker 0 1 "$system_volume" ;;
+    *) echo "Usage: $0 earpiece|speaker|off [volume]" >&2; exit 2 ;;
+esac

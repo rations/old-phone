@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs the phone program for as long as the desktop lasts, and starts it again if it ends: without it no call rings.
+ask() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus /org/freedesktop/DBus "org.freedesktop.DBus.$@" 2>/dev/null; }
+# The question fails once this desktop has gone; the next desktop has its own copy of this script.
+while owned=$(ask NameHasOwner string:org.oldphone.Phone); do
+    case $owned in
+    *true*) sleep 5 ;;   # started from the menu in the meantime
+    *)
+        phone-app --hidden
+        logger -t keep-phone "the phone program ended ($?)"
+        # It may have ended while the screen was dark and touch off.
+        ask GetId >/dev/null && /usr/lib/old-phone/screen on
+        sleep 2 ;;
+    esac
+done

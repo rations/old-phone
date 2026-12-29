@@ -1,0 +1,28 @@
+Description: A quick click on a tray button is not lost
+ At a button press on the tray, JWM throws away all button events that wait
+ already. A tap on a touchscreen (pivuan-long-press) sends press and release
+ at once, so the release was thrown away too: the button stayed pressed, held
+ the pointer, and its program did not start. Now the last release is kept.
+Author: old-phone <old-phone@localhost>
+Forwarded: no
+---
+--- a/src/event.c
++++ b/src/event.c
+@@ -311,10 +311,17 @@
+ void DiscardButtonEvents()
+ {
+    XEvent event;
++   char released = 0;
+    JXSync(display, False);
+    while(JXCheckMaskEvent(display, ButtonPressMask | ButtonReleaseMask,
+ 			  &event)) {
+       UpdateTime(&event);
++      released = event.type == ButtonRelease;
++   }
++   /* The button is up already: keep its release. The tray buttons act on it,
++    * and without it they stay pressed, with the pointer grabbed. */
++   if(released) {
++      XPutBackEvent(display, &event);
+    }
+ }
+ 

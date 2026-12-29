@@ -1,0 +1,3 @@
+#!/bin/sh
+# Pivuan's programs (pivuan-long-press) look for the keyboard script here.
+exec /usr/lib/old-phone/keyboard "$@"

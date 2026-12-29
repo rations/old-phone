@@ -1,0 +1,16 @@
+Say which device is in its sync_state() step.
+
+Our own patch, only for finding faults. The first G51 kernel froze in one of them.
+
+--- a/drivers/base/core.c	2026-12-28 22:29:59.068630663 +1000
++++ b/drivers/base/core.c	2026-12-28 22:29:59.084630664 +1000
+@@ -1247,7 +1247,9 @@
+ 		if (dev != dont_lock_dev)
+ 			device_lock(dev);
+ 
++		dev_info(dev, "sync_state: releasing what the bootloader left on\n");
+ 		dev_sync_state(dev);
++		dev_info(dev, "sync_state: done\n");
+ 
+ 		if (dev != dont_lock_dev)
+ 			device_unlock(dev);

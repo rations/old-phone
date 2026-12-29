@@ -1,0 +1,31 @@
+net: ipa: look for the firmware before touching the hardware
+
+The driver is built in and starts before the card with the firmware is mounted. Without this it
+powers and sets up the hardware first, and only then finds that there is no firmware.
+
+--- a/drivers/net/ipa/ipa_main.c
++++ b/drivers/net/ipa/ipa_main.c
+@@ -853,6 +853,23 @@
+ 	if (loader == IPA_LOADER_DEFER)
+ 		return -EPROBE_DEFER;
+ 
++	/* The firmware can be on a card that is not mounted yet. Find out before
++	 * anything touches the hardware; user space binds the driver again later.
++	 */
++	if (loader == IPA_LOADER_SELF) {
++		const struct firmware *fw;
++		const char *path;
++
++		if (of_property_read_string(dev->of_node, "firmware-name", &path))
++			path = IPA_FW_PATH_DEFAULT;
++		ret = firmware_request_nowarn(&fw, path, dev);
++		if (ret) {
++			dev_info(dev, "no firmware yet (%d), waiting for user space\n", ret);
++			return ret;
++		}
++		release_firmware(fw);
++	}
++
+ 	/* The IPA interrupt might not be ready when we're probed, so this
+ 	 * might return -EPROBE_DEFER.
+ 	 */

@@ -1,0 +1,30 @@
+#!/usr/bin/python3
+"""Plays a quiet tone on the loudspeaker or the earpiece and listens with the phone's own microphone. Keep the phone away
+from your ear. Nothing is kept: the recording is deleted.
+  sound-test speaker|earpiece [LEVEL]     LEVEL in dB below full, default -20"""
+import array, math, os, subprocess, sys, tempfile, time
+where, level = sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else -20
+assert where in ('speaker', 'earpiece') and level <= -6
+rate, tone, folder = 48000, 660, tempfile.mkdtemp()
+play, rec = folder + '/play', folder + '/rec'
+a = 32767 * 10 ** (level / 20)
+fade = lambda i: min(1, i / 4800, (2 * rate - i) / 4800)  # noqa: E731
+array.array('h', [v for i in range(2 * rate) for v in [int(a * fade(i) * math.sin(2 * math.pi * tone * i / rate))] * 2]).tofile(open(play, 'wb'))
+mixer = lambda s: subprocess.run(['/usr/lib/old-phone/call-sound', s], env={**os.environ, 'TEST': '1'})  # noqa: E731
+mixer(where)
+f = ['-q', '-t', 'raw', '-f', 'S16_LE', '-r', str(rate)]
+r = subprocess.Popen(['arecord', '-D', 'hw:MotorolaG51,1', *f, '-c', '1', '-d', '5', rec])
+time.sleep(2)
+p = subprocess.run(['aplay', '-D', 'hw:MotorolaG51,0', *f, '-c', '2', play])
+r.wait()
+mixer('off')
+x = array.array('h', open(rec, 'rb').read()) if os.path.exists(rec) else []
+for n in (play, rec):
+    os.path.exists(n) and os.remove(n)
+os.rmdir(folder)
+print(f'play {p.returncode}, record {r.returncode}, {len(x)} samples')
+db = lambda v: 20 * math.log10(max(v, 1e-3) / 32768)  # noqa: E731
+for i in range(0, len(x) - rate // 2 + 1, rate // 2):
+    s = x[i:i + rate // 2]; m = sum(s) / len(s)
+    c = sum((v - m) * math.cos(2 * math.pi * tone * k / rate) for k, v in enumerate(s)); d = sum((v - m) * math.sin(2 * math.pi * tone * k / rate) for k, v in enumerate(s))
+    print(f'{i / rate:.1f} s: all {db(math.sqrt(sum((v - m) ** 2 for v in s) / len(s))):6.1f} dB, tone {db(2 * math.hypot(c, d) / len(s)):6.1f} dB')

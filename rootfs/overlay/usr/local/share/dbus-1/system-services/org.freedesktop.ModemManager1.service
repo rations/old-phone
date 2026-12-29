@@ -1,0 +1,6 @@
+# Comes before the file of the same name in /usr/share. NetworkManager asks D-Bus for ModemManager, and D-Bus would
+# start it, before the modem and even when it is switched off. Only /etc/init.d/modemmanager may start it.
+[D-BUS Service]
+Name=org.freedesktop.ModemManager1
+Exec=/bin/false
+User=root

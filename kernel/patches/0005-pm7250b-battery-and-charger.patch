@@ -1,0 +1,719 @@
+power: supply: battery and charger of the Qualcomm PM7250B
+
+Mainline's qcom_smbx only knows the older chips (PMI8998, PM660). This is a new,
+small driver for the "SMB5" charger and "QG" gauge in the PM7250B of the Moto G51.
+It only reads until pm7250b_charger.control=1.
+
+The battery's temperature channel is added to the ADC. Its sensor is a 100 kOhm
+one; Motorola's own table for it is within 1 degree of the general table from 0 to 60.
+
+--- a/drivers/iio/adc/qcom-spmi-adc5.c
++++ b/drivers/iio/adc/qcom-spmi-adc5.c
+@@ -542,6 +542,8 @@
+ 					SCALE_HW_CALIB_DEFAULT)
+ 	[ADC5_XO_THERM_100K_PU]	= ADC5_CHAN_TEMP("xo_therm", 0,
+ 					SCALE_HW_CALIB_XOTHERM)
++	[ADC5_BAT_THERM_100K_PU] = ADC5_CHAN_TEMP("bat_therm", 0,
++					SCALE_HW_CALIB_THERM_100K_PULLUP)
+ 	[ADC5_BAT_ID_100K_PU]	= ADC5_CHAN_TEMP("bat_id", 0,
+ 					SCALE_HW_CALIB_DEFAULT)
+ 	[ADC5_AMUX_THM1_100K_PU] = ADC5_CHAN_TEMP("amux_thm1_100k_pu", 0,
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1185,6 +1185,15 @@
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called surface-rt-ec.
+ 
++config CHARGER_PM7250B
++	tristate "Qualcomm PM7250B battery and charger"
++	depends on MFD_SPMI_PMIC || COMPILE_TEST
++	depends on IIO
++	help
++	  Battery state and charging on phones where the Qualcomm PM7250B
++	  charges the battery by itself, like the Motorola Moto G51 5G.
++	  It only reads until its "control" parameter is set.
++
+ config CHARGER_QCOM_SMB2
+ 	tristate "Qualcomm PMI8998 PMIC charger driver"
+ 	depends on MFD_SPMI_PMIC
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -136,3 +136,4 @@
+ obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
+ obj-$(CONFIG_MACSMC_POWER)	+= macsmc-power.o
+ obj-$(CONFIG_CHARGER_MAX77759)	+= max77759_charger.o
++obj-$(CONFIG_CHARGER_PM7250B)	+= pm7250b_charger.o
+--- a/drivers/power/supply/pm7250b_charger.c
++++ b/drivers/power/supply/pm7250b_charger.c
+@@ -0,0 +1,671 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Battery and charger of the Qualcomm PM7250B ("SMB5" charger, "QG" gauge)
++ *
++ * Written for the Motorola Moto G51 5G. The registers come from Motorola's
++ * smb5-reg.h and qg-reg.h; the limits come from the board file.
++ *
++ * The chip charges by itself once it is set up. This driver watches it, sets
++ * careful limits and stops charging when the battery is too cold, too warm or
++ * too full, or when the temperature cannot be read. The chip's own watchdog
++ * stops charging if this driver no longer runs.
++ *
++ * Nothing in the charger is changed until the parameter "control" is 1.
++ * Until then the driver only reads.
++ *
++ * Copyright (c) 2026 old-phone project
++ * Based on register definitions Copyright (c) 2018-2020 The Linux Foundation.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/bits.h>
++#include <linux/devm-helpers.h>
++#include <linux/iio/consumer.h>
++#include <linux/interrupt.h>
++#include <linux/minmax.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/power_supply.h>
++#include <linux/reboot.h>
++#include <linux/regmap.h>
++#include <linux/unaligned.h>
++#include <linux/workqueue.h>
++
++/* Charger, from 0x1000 */
++#define CHGR_STATUS_1			0x1006
++#define   CHGR_STATUS_MASK		GENMASK(2, 0)
++#define CHGR_STATUS_2			0x1007
++#define   CHGR_ERR_BAT_OV		BIT(1)
++#define CHGR_STATUS_7			0x100d
++#define   CHGR_HARD_HOT			BIT(3)
++#define   CHGR_HARD_COLD		BIT(2)
++#define CHGR_ENABLE_CMD			0x1042
++#define   CHGR_ENABLE			BIT(0)
++#define CHGR_FAST_CURRENT		0x1061
++#define CHGR_FLOAT_VOLTAGE		0x1070
++#define CHGR_SAFETY_TIMER		0x10a2
++#define   SAFETY_TIMER_768_MIN		2
++
++#define DCDC_ICL_STATUS			0x1107
++#define DCDC_POWER_PATH			0x110b
++#define   POWER_PATH_USBIN		BIT(4)
++#define   POWER_PATH_VALID		BIT(0)
++
++#define BATIF_RT_STS			0x1210
++#define   BAT_MISSING			BIT(5)
++#define   BAT_OV			BIT(2)
++
++#define USBIN_APSD_STATUS		0x1307
++#define   APSD_DONE			BIT(0)
++#define USBIN_APSD_RESULT		0x1308
++#define   APSD_DCP			BIT(3)
++#define   APSD_CDP			BIT(2)
++#define   APSD_OCP			BIT(1)
++#define   APSD_SDP			BIT(0)
++#define USBIN_RT_STS			0x1310
++#define   USBIN_PLUGGED			BIT(4)
++#define USBIN_SUSPEND_CMD		0x1340
++#define   USBIN_SUSPEND			BIT(0)
++#define USBIN_OPTIONS_1			0x1362
++#define   HVDCP_AUTH			BIT(6)
++#define   HVDCP_AUTONOMOUS		BIT(5)
++#define   HVDCP_EN			BIT(2)
++#define USBIN_CURRENT_LIMIT		0x1370
++
++#define TYPEC_SNK_STATUS		0x1506
++#define TYPEC_MISC_STATUS		0x150b
++
++#define MISC_WDOG_PET			0x1643
++#define   WDOG_PET			BIT(0)
++#define MISC_WD_CFG			0x1651
++#define   WDOG_TRIGGER_AFP		BIT(7)
++#define   WDOG_BARK_INT			BIT(6)
++#define   WDOG_ON_PLUGIN		BIT(1)
++#define MISC_WD_TIMES			0x1653
++#define   WDOG_BITE_STOPS_CHARGING	BIT(7)
++#define   WDOG_BARK_MASK		GENMASK(3, 2)
++#define   WDOG_BARK_64S			2
++#define   WDOG_BITE_MASK		GENMASK(1, 0)
++#define   WDOG_BITE_8S			3
++
++/* Gauge, from 0x4800 */
++#define QG_SUBTYPE			0x4805
++#define   QG_IBAT_5A			0x3
++#define QG_STATUS_1			0x4808
++#define   QG_BATTERY_PRESENT		BIT(0)
++#define QG_AVG_I			0x4882
++#define   QG_NO_AVERAGE			0x8000
++#define QG_LAST_V			0x48c0
++#define QG_LAST_I			0x48c2
++
++#define FLOAT_MIN_UV			3600000
++#define FLOAT_STEP_UV			10000
++#define CURRENT_STEP_UA			50000
++
++/* Input limits by kind of USB port. Always 5 V. */
++#define INPUT_PC_UA			500000
++#define INPUT_CHARGER_UA		1500000
++
++/* Tenths of a degree. Charging stops outside COLD..HOT and starts again 2 degrees inside. */
++#define TEMP_COLD			50
++#define TEMP_COOL			150
++#define TEMP_HOT			450
++#define TEMP_HYSTERESIS			20
++#define COOL_CHARGE_UA			1000000
++
++#define POLL_S				10
++#define EMPTY_UV			3300000
++#define PLAUSIBLE_UV			2500000
++
++static bool control;
++module_param(control, bool, 0644);
++MODULE_PARM_DESC(control, "1: set the charger up and look after charging; 0: only read (default)");
++
++enum {
++	ST_INHIBIT = 0, ST_TRICKLE, ST_PRE, ST_FULLON, ST_TAPER, ST_TERMINATE, ST_PAUSE, ST_DISABLED,
++};
++
++/* Everything that is changed. The values found at the start come back at shutdown. */
++static const u16 saved_regs[] = {
++	CHGR_FLOAT_VOLTAGE, CHGR_FAST_CURRENT, CHGR_SAFETY_TIMER, USBIN_CURRENT_LIMIT,
++	USBIN_OPTIONS_1, MISC_WD_TIMES, MISC_WD_CFG, CHGR_ENABLE_CMD,
++};
++
++struct pm7250b_charger {
++	struct device *dev;
++	struct regmap *regmap;
++	struct power_supply *battery;
++	struct power_supply *usb;
++	struct power_supply_battery_info *info;
++	struct iio_channel *therm;
++	struct iio_channel *vusb;
++	struct delayed_work poll;
++	struct mutex lock;		/* the fields below */
++	u8 saved[ARRAY_SIZE(saved_regs)];
++	bool set_up;
++	bool allowed;
++	const char *reason;
++	bool temp_ok;
++	int temp;
++	int uv;
++	int ua;				/* > 0 is into the battery */
++	s64 charge_uas;			/* charge left, in uA seconds */
++	bool have_charge;
++	ktime_t last;
++	int empty_count;
++	int status;
++	bool plugged;
++};
++
++static int rd(struct pm7250b_charger *chg, u16 reg)
++{
++	unsigned int val;
++	int ret = regmap_read(chg->regmap, reg, &val);
++
++	return ret ? ret : val;
++}
++
++static int read_ua(struct pm7250b_charger *chg, u16 reg, int *ua)
++{
++	int subtype = rd(chg, QG_SUBTYPE);
++	u8 raw[2];
++	int ret;
++
++	if (subtype < 0)
++		return subtype;
++	ret = regmap_bulk_read(chg->regmap, reg, raw, 2);
++	if (ret)
++		return ret;
++	if (get_unaligned_le16(raw) == QG_NO_AVERAGE)
++		return -ENODATA;
++	/* The gauge counts current out of the battery as positive. */
++	*ua = -(int)div_s64((subtype == QG_IBAT_5A ? 152588LL : 305176LL) * (s16)get_unaligned_le16(raw), 1000);
++	return 0;
++}
++
++static int read_uv(struct pm7250b_charger *chg, int *uv)
++{
++	u8 raw[2];
++	int ret = regmap_bulk_read(chg->regmap, QG_LAST_V, raw, 2);
++
++	if (ret)
++		return ret;
++	*uv = div_u64(194637ULL * get_unaligned_le16(raw), 1000);
++	return 0;
++}
++
++/* Charge left, 0 to 100: counted from the current, and led slowly by the battery's voltage curve. */
++static int capacity(struct pm7250b_charger *chg)
++{
++	if (!chg->have_charge)
++		return -ENODATA;
++	return clamp((int)div64_s64(chg->charge_uas, (s64)chg->info->charge_full_design_uah * 36), 0, 100);
++}
++
++static void update_charge(struct pm7250b_charger *chg)
++{
++	s64 full = (s64)chg->info->charge_full_design_uah * 3600;
++	ktime_t now = ktime_get_boottime();
++	s64 seconds = div_s64(ktime_ms_delta(now, chg->last), 1000);
++	int ri = max(chg->info->factory_internal_resistance_uohm, 0);
++	int ocv = chg->uv - div_s64((s64)chg->ua * ri, 1000000);
++	int percent;
++	s64 by_voltage;
++
++	chg->last = now;
++	percent = power_supply_batinfo_ocv2cap(chg->info, ocv, 25);
++	if (percent < 0)
++		return;
++	by_voltage = div_s64(full * percent, 100);
++	/* The first value, and after a long sleep the voltage knows better. */
++	if (!chg->have_charge || seconds > 3600) {
++		chg->charge_uas = by_voltage;
++		chg->have_charge = true;
++		return;
++	}
++	chg->charge_uas += seconds * chg->ua;
++	/* Under charge or load the voltage says less, so it leads more slowly. */
++	chg->charge_uas += div_s64((by_voltage - chg->charge_uas) * seconds,
++				   abs(chg->ua) < 300000 ? 1800 : 10800);
++	chg->charge_uas = clamp(chg->charge_uas, 0LL, full);
++}
++
++static int set_up(struct pm7250b_charger *chg)
++{
++	int uv = chg->info->constant_charge_voltage_max_uv;
++	int ret;
++
++	/* Off while the limits change. */
++	ret = regmap_update_bits(chg->regmap, CHGR_ENABLE_CMD, CHGR_ENABLE, 0);
++	ret = ret ?: regmap_write(chg->regmap, CHGR_FLOAT_VOLTAGE, (uv - FLOAT_MIN_UV) / FLOAT_STEP_UV);
++	ret = ret ?: regmap_write(chg->regmap, CHGR_SAFETY_TIMER, SAFETY_TIMER_768_MIN);
++	/* 5 V only: no request for a higher voltage. */
++	ret = ret ?: regmap_update_bits(chg->regmap, USBIN_OPTIONS_1, HVDCP_AUTH | HVDCP_AUTONOMOUS | HVDCP_EN, 0);
++	/* When nothing resets the watchdog for 72 seconds, the chip stops charging. */
++	ret = ret ?: regmap_write(chg->regmap, MISC_WDOG_PET, WDOG_PET);
++	ret = ret ?: regmap_update_bits(chg->regmap, MISC_WD_TIMES,
++					WDOG_BITE_STOPS_CHARGING | WDOG_BARK_MASK | WDOG_BITE_MASK,
++					WDOG_BITE_STOPS_CHARGING | FIELD_PREP(WDOG_BARK_MASK, WDOG_BARK_64S) |
++					WDOG_BITE_8S);
++	ret = ret ?: regmap_update_bits(chg->regmap, MISC_WD_CFG,
++					WDOG_TRIGGER_AFP | WDOG_BARK_INT | WDOG_ON_PLUGIN,
++					WDOG_BARK_INT | WDOG_ON_PLUGIN);
++	if (ret)
++		dev_err(chg->dev, "cannot set the charger up: %d\n", ret);
++	else
++		dev_info(chg->dev, "in control: at most %d mV, %d mA\n", uv / 1000,
++			 chg->info->constant_charge_current_max_ua / 1000);
++	return ret;
++}
++
++static void restore(struct pm7250b_charger *chg)
++{
++	int i;
++
++	if (!chg->set_up)
++		return;
++	regmap_update_bits(chg->regmap, CHGR_ENABLE_CMD, CHGR_ENABLE, 0);
++	regmap_write(chg->regmap, MISC_WDOG_PET, WDOG_PET);
++	for (i = 0; i < ARRAY_SIZE(saved_regs); i++)
++		regmap_write(chg->regmap, saved_regs[i], chg->saved[i]);
++	chg->set_up = false;
++	chg->allowed = false;
++	dev_info(chg->dev, "the charger has its old settings back\n");
++}
++
++static bool may_charge(struct pm7250b_charger *chg)
++{
++	int margin = chg->allowed ? 0 : TEMP_HYSTERESIS;
++	int bat = rd(chg, BATIF_RT_STS);
++
++	chg->reason = NULL;
++	if (!chg->temp_ok)
++		chg->reason = "the battery temperature cannot be read";
++	else if (chg->temp < TEMP_COLD + margin)
++		chg->reason = "the battery is too cold";
++	else if (chg->temp > TEMP_HOT - margin)
++		chg->reason = "the battery is too warm";
++	else if (bat < 0 || (bat & (BAT_MISSING | BAT_OV)))
++		chg->reason = "the charger reports a battery fault";
++	else if (chg->uv < PLAUSIBLE_UV || chg->uv > chg->info->constant_charge_voltage_max_uv + 50000)
++		chg->reason = "the battery voltage is out of range";
++	return !chg->reason;
++}
++
++static void look_after_charging(struct pm7250b_charger *chg)
++{
++	int apsd = rd(chg, USBIN_APSD_RESULT), done = rd(chg, USBIN_APSD_STATUS);
++	int input = INPUT_PC_UA, ua = chg->info->constant_charge_current_max_ua;
++	const char *before = chg->reason;
++	bool ok;
++	int ret;
++
++	if (done > 0 && (done & APSD_DONE) && apsd > 0 && (apsd & (APSD_DCP | APSD_CDP | APSD_OCP)))
++		input = INPUT_CHARGER_UA;
++
++	ok = may_charge(chg);
++	if (ok && chg->temp < TEMP_COOL)
++		ua = min(ua, COOL_CHARGE_UA);
++
++	ret = regmap_write(chg->regmap, USBIN_CURRENT_LIMIT, input / CURRENT_STEP_UA);
++	ret = ret ?: regmap_write(chg->regmap, CHGR_FAST_CURRENT, ua / CURRENT_STEP_UA);
++	if (ret)
++		ok = false;
++	ret = regmap_update_bits(chg->regmap, CHGR_ENABLE_CMD, CHGR_ENABLE, ok ? CHGR_ENABLE : 0) ?: ret;
++	/* Only after a complete round without errors, so that a fault here ends in the chip's own stop. */
++	ret = ret ?: regmap_write(chg->regmap, MISC_WDOG_PET, WDOG_PET);
++	if (ret)
++		dev_err_ratelimited(chg->dev, "cannot control charging: %d\n", ret);
++
++	if (ok != chg->allowed || (!ok && chg->reason != before))
++		dev_info(chg->dev, "charging %s%s%s\n", ok ? "allowed" : "stopped",
++			 chg->reason ? ": " : "", chg->reason ?: "");
++	chg->allowed = ok;
++}
++
++static int read_status(struct pm7250b_charger *chg)
++{
++	int st = rd(chg, CHGR_STATUS_1);
++
++	if (st < 0)
++		return POWER_SUPPLY_STATUS_UNKNOWN;
++	if (!chg->plugged)
++		return POWER_SUPPLY_STATUS_DISCHARGING;
++	switch (st & CHGR_STATUS_MASK) {
++	case ST_TRICKLE:
++	case ST_PRE:
++	case ST_FULLON:
++	case ST_TAPER:
++		/* A weak port can leave the phone using more than it gets. */
++		return chg->ua >= 0 ? POWER_SUPPLY_STATUS_CHARGING : POWER_SUPPLY_STATUS_NOT_CHARGING;
++	case ST_TERMINATE:
++	case ST_INHIBIT:
++		return POWER_SUPPLY_STATUS_FULL;
++	default:
++		return POWER_SUPPLY_STATUS_NOT_CHARGING;
++	}
++}
++
++static void pm7250b_poll(struct work_struct *work)
++{
++	struct pm7250b_charger *chg = container_of(work, struct pm7250b_charger, poll.work);
++	int old, old_status, ret, mdeg, usb;
++
++	mutex_lock(&chg->lock);
++	old = capacity(chg);
++	old_status = chg->status;
++
++	ret = iio_read_channel_processed(chg->therm, &mdeg);
++	chg->temp_ok = ret >= 0;
++	if (chg->temp_ok)
++		chg->temp = mdeg / 100;
++
++	ret = read_uv(chg, &chg->uv);
++	if (!ret && read_ua(chg, QG_AVG_I, &chg->ua))
++		ret = read_ua(chg, QG_LAST_I, &chg->ua);
++	if (ret)
++		chg->uv = 0;
++	else
++		update_charge(chg);
++
++	usb = rd(chg, USBIN_RT_STS);
++	chg->plugged = usb >= 0 && (usb & USBIN_PLUGGED);
++
++	if (READ_ONCE(control) && !chg->set_up)
++		chg->set_up = !set_up(chg);
++	else if (!READ_ONCE(control) && chg->set_up)
++		restore(chg);
++	if (chg->set_up)
++		look_after_charging(chg);
++	chg->status = read_status(chg);
++
++	/* Three times in a row, about half a minute, and never because of a reading that makes no sense. */
++	if (chg->uv > PLAUSIBLE_UV && chg->uv < EMPTY_UV && chg->ua < 0)
++		chg->empty_count++;
++	else
++		chg->empty_count = 0;
++	if (chg->set_up && chg->empty_count == 3) {
++		dev_crit(chg->dev, "the battery is empty (%d mV): shutting down\n", chg->uv / 1000);
++		orderly_poweroff(true);
++	}
++	ret = capacity(chg) != old || chg->status != old_status;
++	mutex_unlock(&chg->lock);
++
++	if (ret) {
++		power_supply_changed(chg->battery);
++		power_supply_changed(chg->usb);
++	}
++	/* Even when a restart is near: without this the chip stops charging. */
++	schedule_delayed_work(&chg->poll, POLL_S * HZ);
++}
++
++static irqreturn_t pm7250b_plug_irq(int irq, void *data)
++{
++	struct pm7250b_charger *chg = data;
++
++	/* Leaves the chip time to find out what kind of port it is. */
++	mod_delayed_work(system_wq, &chg->poll, 2 * HZ);
++	return IRQ_HANDLED;
++}
++
++static const enum power_supply_property battery_props[] = {
++	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_PRESENT,
++	POWER_SUPPLY_PROP_HEALTH,
++	POWER_SUPPLY_PROP_TECHNOLOGY,
++	POWER_SUPPLY_PROP_CAPACITY,
++	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_CURRENT_NOW,
++	POWER_SUPPLY_PROP_TEMP,
++	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
++	POWER_SUPPLY_PROP_CHARGE_NOW,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
++	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
++};
++
++static int battery_get(struct power_supply *psy, enum power_supply_property psp, union power_supply_propval *val)
++{
++	struct pm7250b_charger *chg = power_supply_get_drvdata(psy);
++	int ret = 0, st;
++
++	guard(mutex)(&chg->lock);
++	switch (psp) {
++	case POWER_SUPPLY_PROP_STATUS:
++		val->intval = chg->status;
++		break;
++	case POWER_SUPPLY_PROP_PRESENT:
++		st = rd(chg, QG_STATUS_1);
++		if (st < 0)
++			return st;
++		val->intval = !!(st & QG_BATTERY_PRESENT);
++		break;
++	case POWER_SUPPLY_PROP_HEALTH:
++		st = rd(chg, CHGR_STATUS_2);
++		if (st < 0)
++			return st;
++		if (st & CHGR_ERR_BAT_OV)
++			val->intval = POWER_SUPPLY_HEALTH_OVERVOLTAGE;
++		else if (!chg->temp_ok)
++			val->intval = POWER_SUPPLY_HEALTH_UNKNOWN;
++		else if (chg->temp > TEMP_HOT)
++			val->intval = POWER_SUPPLY_HEALTH_OVERHEAT;
++		else if (chg->temp < TEMP_COLD)
++			val->intval = POWER_SUPPLY_HEALTH_COLD;
++		else
++			val->intval = POWER_SUPPLY_HEALTH_GOOD;
++		break;
++	case POWER_SUPPLY_PROP_TECHNOLOGY:
++		val->intval = POWER_SUPPLY_TECHNOLOGY_LIPO;
++		break;
++	case POWER_SUPPLY_PROP_CAPACITY:
++		val->intval = capacity(chg);
++		return val->intval < 0 ? val->intval : 0;
++	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++		return read_uv(chg, &val->intval);
++	case POWER_SUPPLY_PROP_CURRENT_NOW:
++		return read_ua(chg, QG_LAST_I, &val->intval);
++	case POWER_SUPPLY_PROP_TEMP:
++		if (!chg->temp_ok)
++			return -ENODATA;
++		val->intval = chg->temp;
++		break;
++	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
++		val->intval = chg->info->charge_full_design_uah;
++		break;
++	case POWER_SUPPLY_PROP_CHARGE_NOW:
++		if (!chg->have_charge)
++			return -ENODATA;
++		val->intval = div_s64(chg->charge_uas, 3600);
++		break;
++	/* What the chip holds, not what we asked for. */
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
++		ret = rd(chg, CHGR_FLOAT_VOLTAGE);
++		val->intval = FLOAT_MIN_UV + ret * FLOAT_STEP_UV;
++		return min(ret, 0);
++	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
++		ret = rd(chg, CHGR_FAST_CURRENT);
++		val->intval = ret * CURRENT_STEP_UA;
++		return min(ret, 0);
++	default:
++		return -EINVAL;
++	}
++	return ret;
++}
++
++static const enum power_supply_property usb_props[] = {
++	POWER_SUPPLY_PROP_PRESENT,
++	POWER_SUPPLY_PROP_ONLINE,
++	POWER_SUPPLY_PROP_USB_TYPE,
++	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
++	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++};
++
++static int usb_get(struct power_supply *psy, enum power_supply_property psp, union power_supply_propval *val)
++{
++	struct pm7250b_charger *chg = power_supply_get_drvdata(psy);
++	int ret;
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_PRESENT:
++		ret = rd(chg, USBIN_RT_STS);
++		val->intval = ret >= 0 && (ret & USBIN_PLUGGED);
++		return min(ret, 0);
++	case POWER_SUPPLY_PROP_ONLINE:
++		ret = rd(chg, DCDC_POWER_PATH);
++		val->intval = ret >= 0 && (ret & POWER_PATH_USBIN) && (ret & POWER_PATH_VALID);
++		return min(ret, 0);
++	case POWER_SUPPLY_PROP_USB_TYPE:
++		ret = rd(chg, USBIN_APSD_RESULT);
++		if (ret < 0)
++			return ret;
++		val->intval = ret & APSD_CDP ? POWER_SUPPLY_USB_TYPE_CDP :
++			      ret & (APSD_DCP | APSD_OCP) ? POWER_SUPPLY_USB_TYPE_DCP :
++			      ret & APSD_SDP ? POWER_SUPPLY_USB_TYPE_SDP : POWER_SUPPLY_USB_TYPE_UNKNOWN;
++		return 0;
++	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++		ret = rd(chg, DCDC_ICL_STATUS);
++		val->intval = ret * CURRENT_STEP_UA;
++		return min(ret, 0);
++	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++		return min(iio_read_channel_processed_scale(chg->vusb, &val->intval, 1), 0);
++	default:
++		return -EINVAL;
++	}
++}
++
++static const struct power_supply_desc battery_desc = {
++	.name = "battery",
++	.type = POWER_SUPPLY_TYPE_BATTERY,
++	.properties = battery_props,
++	.num_properties = ARRAY_SIZE(battery_props),
++	.get_property = battery_get,
++};
++
++static const struct power_supply_desc usb_desc = {
++	.name = "usb",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) | BIT(POWER_SUPPLY_USB_TYPE_SDP) |
++		     BIT(POWER_SUPPLY_USB_TYPE_CDP) | BIT(POWER_SUPPLY_USB_TYPE_DCP),
++	.properties = usb_props,
++	.num_properties = ARRAY_SIZE(usb_props),
++	.get_property = usb_get,
++};
++
++/* How the bootloader left the chip, for the log. */
++static void show_registers(struct pm7250b_charger *chg)
++{
++	static const struct { u16 from; u8 n; } r[] = {
++		{ 0x1006, 8 }, { 0x1042, 2 }, { 0x1050, 4 }, { 0x1060, 14 }, { 0x1070, 3 }, { 0x107d, 3 },
++		{ 0x1090, 16 }, { 0x10a2, 1 }, { 0x1106, 6 }, { 0x1210, 1 }, { 0x1307, 3 }, { 0x1310, 1 },
++		{ 0x1340, 6 }, { 0x1360, 7 }, { 0x1370, 1 }, { 0x1380, 5 }, { 0x1506, 10 }, { 0x1606, 5 },
++		{ 0x1651, 3 }, { 0x1670, 1 }, { 0x4808, 4 }, { 0x4880, 4 }, { 0x48c0, 8 }, { 0xb146, 10 },
++	};
++	u8 val[16];
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(r); i++) {
++		int ret = regmap_bulk_read(chg->regmap, r[i].from, val, r[i].n);
++
++		if (ret)
++			dev_info(chg->dev, "%04x: error %d\n", r[i].from, ret);
++		else
++			dev_info(chg->dev, "%04x: %*ph\n", r[i].from, r[i].n, val);
++	}
++}
++
++static int pm7250b_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct power_supply_config cfg = { .fwnode = dev_fwnode(dev) };
++	struct pm7250b_charger *chg;
++	int i, ret, irq;
++
++	chg = devm_kzalloc(dev, sizeof(*chg), GFP_KERNEL);
++	if (!chg)
++		return -ENOMEM;
++	chg->dev = dev;
++	chg->status = POWER_SUPPLY_STATUS_UNKNOWN;
++	platform_set_drvdata(pdev, chg);
++	ret = devm_mutex_init(dev, &chg->lock);
++	if (ret)
++		return ret;
++
++	chg->regmap = dev_get_regmap(dev->parent, NULL);
++	if (!chg->regmap)
++		return dev_err_probe(dev, -ENODEV, "no registers\n");
++	chg->therm = devm_iio_channel_get(dev, "battery-temperature");
++	if (IS_ERR(chg->therm))
++		return dev_err_probe(dev, PTR_ERR(chg->therm), "no battery temperature\n");
++	chg->vusb = devm_iio_channel_get(dev, "usb-voltage");
++	if (IS_ERR(chg->vusb))
++		return dev_err_probe(dev, PTR_ERR(chg->vusb), "no USB voltage\n");
++
++	cfg.drv_data = chg;
++	chg->battery = devm_power_supply_register(dev, &battery_desc, &cfg);
++	if (IS_ERR(chg->battery))
++		return dev_err_probe(dev, PTR_ERR(chg->battery), "no battery supply\n");
++	chg->usb = devm_power_supply_register(dev, &usb_desc, &cfg);
++	if (IS_ERR(chg->usb))
++		return dev_err_probe(dev, PTR_ERR(chg->usb), "no USB supply\n");
++	ret = power_supply_get_battery_info(chg->battery, &chg->info);
++	if (ret)
++		return dev_err_probe(dev, ret, "no battery description\n");
++	/* No limits, no driver: none of these has a safe default. */
++	if (chg->info->charge_full_design_uah <= 0 || chg->info->constant_charge_current_max_ua <= 0 ||
++	    chg->info->constant_charge_voltage_max_uv < 4000000 || chg->info->constant_charge_voltage_max_uv > 4400000)
++		return dev_err_probe(dev, -EINVAL, "the battery description lacks usable limits\n");
++
++	show_registers(chg);
++	for (i = 0; i < ARRAY_SIZE(saved_regs); i++) {
++		ret = rd(chg, saved_regs[i]);
++		if (ret < 0)
++			return dev_err_probe(dev, ret, "cannot read %04x\n", saved_regs[i]);
++		chg->saved[i] = ret;
++	}
++
++	chg->last = ktime_get_boottime();
++	ret = devm_delayed_work_autocancel(dev, &chg->poll, pm7250b_poll);
++	if (ret)
++		return ret;
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++	ret = devm_request_threaded_irq(dev, irq, NULL, pm7250b_plug_irq, IRQF_ONESHOT, "pm7250b-usb-plug", chg);
++	if (ret)
++		return dev_err_probe(dev, ret, "no plug interrupt\n");
++	schedule_delayed_work(&chg->poll, 0);
++	return 0;
++}
++
++/* The bootloader, and Android after it, get the chip as they left it. */
++static void pm7250b_shutdown(struct platform_device *pdev)
++{
++	struct pm7250b_charger *chg = platform_get_drvdata(pdev);
++
++	disable_delayed_work_sync(&chg->poll);
++	mutex_lock(&chg->lock);
++	restore(chg);
++	mutex_unlock(&chg->lock);
++}
++
++static const struct of_device_id pm7250b_match[] = {
++	{ .compatible = "qcom,pm7250b-charger" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, pm7250b_match);
++
++static struct platform_driver pm7250b_driver = {
++	.driver = {
++		.name = "pm7250b-charger",
++		.of_match_table = pm7250b_match,
++		.suppress_bind_attrs = true,
++	},
++	.probe = pm7250b_probe,
++	.shutdown = pm7250b_shutdown,
++};
++module_platform_driver(pm7250b_driver);
++
++MODULE_DESCRIPTION("Qualcomm PM7250B battery and charger");
++MODULE_LICENSE("GPL");

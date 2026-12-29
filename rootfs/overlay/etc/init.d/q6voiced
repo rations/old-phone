@@ -1,0 +1,33 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          q6voiced
+# Required-Start:    $local_fs $syslog dbus old-phone-sound
+# Required-Stop:     $local_fs dbus
+# X-Start-Before:    modemmanager
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: opens the sound path of a call when ModemManager reports one
+### END INIT INFO
+. /lib/lsb/init-functions
+START=no
+[ -r /etc/default/old-phone-sound ] && . /etc/default/old-phone-sound
+daemon=/usr/bin/q6voiced pid=/run/q6voiced.pid log=/var/log/old-phone/q6voiced.log
+[ -x "$daemon" ] || exit 0
+case $1 in
+    start|forcestart)
+        [ "$1" = forcestart ] || [ "$START" = yes ] || exit 0
+        log_daemon_msg 'Call sound' 'q6voiced'
+        mkdir -p "${log%/*}"
+        # VoiceMMode1 is device 2 of the sound card (see /proc/asound/pcm).
+        # As the user of the desktop, so that call-sound may signal it.
+        start-stop-daemon --start --quiet --oknodo --background --make-pidfile --pidfile "$pid" --chuid phone:audio \
+            --output "$log" --exec "$daemon" -- hw:MotorolaG51,2
+        log_end_msg $? ;;
+    stop)
+        log_daemon_msg 'Stopping the call sound' 'q6voiced'
+        start-stop-daemon --stop --quiet --oknodo --retry 5 --pidfile "$pid" --remove-pidfile --exec "$daemon"
+        log_end_msg $? ;;
+    restart|force-reload) "$0" stop; "$0" forcestart ;;
+    status) status_of_proc -p "$pid" "$daemon" q6voiced ;;
+    *) echo "Usage: $0 {start|forcestart|stop|restart|status}" >&2; exit 2 ;;
+esac

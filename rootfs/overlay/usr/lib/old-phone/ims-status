@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""Asks the modem whether VoLTE is registered. It only reads. qmicli cannot ask this over QRTR: the modem wants "bind" and
+the question from the same client. Text from the network is shown with long numbers hidden.
+  ims-status        one line for people
+  ims-status -v     and each answer as the modem gives it (names the SIM's VoLTE address, without its long numbers)"""
+import re, socket, struct, sys
+
+
+def find(service):
+    """Where the modem has this service: (node, port), from the kernel's list."""
+    s = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
+    s.settimeout(3)
+    node = s.getsockname()[0]
+    s.sendto(struct.pack('<5I', 10, service, 0, 0, 0), (node, 0xfffffffe))   # NEW_LOOKUP to the name service
+    while True:
+        kind, srv, _inst, where, port = struct.unpack('<5I', s.recvfrom(64)[0][:20])
+        if kind == 4 and srv == service:
+            return where, port
+        if kind == 4 and not srv:   # the end of the list
+            return None
+
+
+class Client:
+    def __init__(self, service):
+        self.to = find(service)
+        if not self.to:
+            sys.exit(f'The modem does not offer service {service}. Does it run?')
+        self.s = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
+        self.s.settimeout(5)
+        self.n = 0
+
+    def ask(self, message, tlv=b''):
+        self.n += 1
+        self.s.sendto(struct.pack('<BHHH', 0, self.n, message, len(tlv)) + tlv, self.to)
+        while True:
+            d = self.s.recvfrom(65536)[0]
+            kind, n, m, size = struct.unpack('<BHHH', d[:7])
+            if kind == 2 and (n, m) == (self.n, message):
+                break
+        out, d = {}, d[7:7 + size]
+        while len(d) >= 3:
+            t, size = struct.unpack('<BH', d[:3])
+            out[t], d = d[3:3 + size], d[3 + size:]
+        bad, code = struct.unpack('<HH', out.pop(2))
+        return out if not bad else f'error {code}'
+
+
+def show(name, a):
+    print(name + ':', a if isinstance(a, str) else ' '.join(
+        f'{t:02x}=' + (repr(re.sub(r'\d{6,}', '<number>', v.decode('ascii', 'replace'))) if len(v) > 8 else v.hex()) for t, v in a.items()) or 'nothing')
+
+
+number = lambda a, t: int.from_bytes(a[t], 'little') if isinstance(a, dict) and t in a else None  # noqa: E731
+status, settings = Client(33), Client(18)
+bound = status.ask(0x33, struct.pack('<BHI', 0x10, 4, 0)), settings.ask(0x98, struct.pack('<BHI', 0x01, 4, 0))
+reg, services, enabled = status.ask(0x20), status.ask(0x21), settings.ask(0x90)
+state = {0: 'not registered', 1: 'registering', 2: 'registered', 3: 'limited'}.get(number(reg, 0x12), 'not known')
+voice = {0: 'no', 1: 'limited', 2: 'yes'}.get(number(services, 0x11), 'not known')
+print(f'VoLTE: {state}; calls: {voice}')
+if '-v' in sys.argv:
+    show('bind', bound[0]), show('bind settings', bound[1]), show('registration', reg), show('services', services), show('settings', enabled)

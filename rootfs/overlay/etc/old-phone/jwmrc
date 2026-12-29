@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<JWM>
+    <!-- The menu is jgmenu, made each time it opens (/usr/lib/old-phone/menu-items). Holding a finger still on
+         the desktop is a right click (pivuan-long-press), which opens it there when the finger is lifted. -->
+    <Mouse context="root" button="3">exec:/usr/lib/old-phone/menu pointer</Mouse>
+    <Tray x="0" y="-1" height="140" autohide="off">
+        <!-- Hard spaces: JWM drops the usual ones, and a finger needs the width. -->
+        <TrayButton label="    Menu    ">exec:/usr/lib/old-phone/menu panel</TrayButton>
+        <TaskList maxwidth="600"/>
+        <Dock width="110"/>
+        <Clock format="%H:%M"/>
+    </Tray>
+    <WindowStyle>
+        <Font>DejaVu Sans-9:bold</Font>
+        <Width>8</Width>
+        <Height>100</Height>
+        <Corner>0</Corner>
+        <Active><Foreground>white</Foreground><Background>#3a7ca5</Background><Outline>black</Outline></Active>
+        <Foreground>#dddddd</Foreground><Background>#44525c</Background><Outline>black</Outline>
+    </WindowStyle>
+    <TrayStyle><Font>DejaVu Sans-9</Font><Background>#16242e</Background><Foreground>white</Foreground></TrayStyle>
+    <TrayButtonStyle><Font>DejaVu Sans-9</Font><Background>#26404f</Background><Foreground>white</Foreground></TrayButtonStyle>
+    <TaskListStyle><Font>DejaVu Sans-8</Font><Background>#16242e</Background><Foreground>white</Foreground></TaskListStyle>
+    <ClockStyle><Font>DejaVu Sans-10:bold</Font><Background>#16242e</Background><Foreground>white</Foreground></ClockStyle>
+    <MenuStyle><Font>DejaVu Sans-10</Font><Background>#16242e</Background><Foreground>white</Foreground></MenuStyle>
+    <StartupCommand>/usr/lib/old-phone/keyboard start</StartupCommand>
+    <StartupCommand>/usr/lib/pivuan/long-press start</StartupCommand>
+    <StartupCommand>/usr/lib/old-phone/keep-phone</StartupCommand>
+    <Desktops width="1" height="1">
+        <!-- The Pivuan logo in the top third, for a screen of 1080 x 2460 -->
+        <Background type="image">/usr/share/old-phone/background.png</Background>
+    </Desktops>
+    <FocusModel>click</FocusModel>
+    <MoveMode>opaque</MoveMode>
+    <ResizeMode>opaque</ResizeMode>
+</JWM>

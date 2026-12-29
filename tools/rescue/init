@@ -1,0 +1,148 @@
+#!/rescue/busybox sh
+# First program of the RAM-only rescue system. It runs on the phone's own stock kernel, started with
+# "fastboot boot". It mounts no storage and marks every disk read-only before USB comes up.
+#   /dev/ttyGS0  root shell, after Enter is pressed
+#   /dev/ttyGS1  backup service, which can only read (see serve)
+# The stock kernel has no screen console and no devtmpfs, so device nodes are made here.
+B=/rescue/busybox
+export PATH=/rescue/bin HOME=/ PS1='rescue# ' TERM=linux
+$B mkdir -p /rescue/bin /proc /sys /dev /tmp
+$B --install -s /rescue/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /dev
+mount -t tmpfs tmpfs /tmp
+
+# Done here rather than with mdev, so that lock_disks can treat a missing node as a failure.
+make_nodes() {
+    local c d n t
+    for c in mem misc tty block virtio-ports; do
+        t=c; [ $c = block ] && t=b
+        for d in /sys/class/$c/*/dev; do
+            [ -e "$d" ] || continue
+            n=${d%/dev}; n=/dev/${n##*/}
+            [ -e "$n" ] || { IFS=: read -r major minor <"$d"; mknod -m 600 "$n" $t "$major" "$minor"; }
+        done
+    done
+}
+make_nodes
+exec </dev/null >/dev/kmsg 2>&1
+log() { echo "rescue: $*"; }
+
+lock_disks() {
+    local b n=0 bad=0
+    for b in /sys/class/block/*; do
+        b=${b##*/}
+        case $b in ram*|loop*|zram*) continue ;; esac
+        [ "$(cat "/sys/class/block/$b/size")" != 0 ] || continue    # an empty card slot, for example
+        # A disk without a device node cannot be protected or copied: count it as failed.
+        blockdev --setro "/dev/$b"
+        if [ "$(blockdev --getro "/dev/$b")" = 1 ]; then n=$((n + 1)); else bad=$((bad + 1)); fi
+    done
+    log "disks and partitions read-only: $n, failed: $bad"
+    [ "$bad" = 0 ]
+}
+
+usb_up() {
+    local g=/config/usb_gadget/rescue u
+    mkdir -p /config
+    mount -t configfs configfs /config || return 1
+    mkdir -p $g/strings/0x409 $g/functions/acm.gs0 $g/functions/acm.gs1 $g/configs/c.1/strings/0x409
+    echo 0x1d6b >$g/idVendor
+    echo 0x0104 >$g/idProduct
+    echo old-phone >$g/strings/0x409/manufacturer
+    echo 'old-phone rescue' >$g/strings/0x409/product
+    echo rescue >$g/strings/0x409/serialnumber
+    echo 'shell and backup' >$g/configs/c.1/strings/0x409/configuration
+    ln -s $g/functions/acm.gs0 $g/functions/acm.gs1 $g/configs/c.1/
+    bind_usb
+}
+
+bind_usb() {
+    local u i=0
+    while [ $i -lt 20 ]; do
+        for u in /sys/class/udc/*; do
+            [ -e "$u" ] || continue
+            echo "${u##*/}" >/config/usb_gadget/rescue/UDC && { log "USB on ${u##*/}"; return 0; }
+        done
+        i=$((i + 1)); sleep 1
+    done
+    return 1
+}
+
+connected() { grep -q '^configured$' /sys/class/udc/*/state 2>/dev/null; }
+
+wait_connected() {
+    local i=0
+    while [ $i -lt "$1" ]; do connected && return 0; i=$((i + 1)); sleep 1; done
+    return 1
+}
+
+# Needed only if USB does not come up by itself: the modules Android loads first, which the bootloader
+# adds from the phone's vendor_boot.
+load_modules() {
+    local m d
+    for d in /lib/modules /lib/modules/*; do
+        [ -f "$d/modules.load" ] || continue
+        log "loading modules from $d"
+        while read -r m; do insmod "$d/${m##*/}"; done <"$d/modules.load"
+        return
+    done
+}
+
+# With "oldphone.root=WHERE" on the kernel command line: start the Devuan system on the microSD card instead.
+# WHERE is part of the card's device path, so that the phone's internal storage can never be chosen.
+# Without a usable card it returns, and the rescue system starts as usual.
+start_card() {
+    local where d n p i=0
+    where=$(tr ' ' '\n' </proc/cmdline | sed -n 's/^oldphone\.root=//p' | head -n 1)
+    [ -n "$where" ] || return 0
+    while [ $i -lt 15 ]; do
+        make_nodes
+        for d in /sys/class/block/*; do
+            p=$(readlink -f "$d"); n=${d##*/}
+            case $p in */"$where"/*) ;; *) continue ;; esac
+            # The name of an ext4 filesystem is 1144 bytes from its start.
+            [ "$(dd if="/dev/$n" bs=1 skip=1144 count=16 2>/dev/null | tr -d '\0')" = oldphone ] || continue
+            log "starting Devuan from $n"
+            # Read-only until now. A partition also needs its disk to be writable.
+            if [ -e "$d/partition" ]; then p=${p%/*}; blockdev --setrw "/dev/${p##*/}"; fi
+            blockdev --setrw "/dev/$n"
+            mkdir -p /root-card
+            # Devuan checks the filesystem and then makes it writable.
+            mount -t ext4 -o ro "/dev/$n" /root-card || return 1
+            [ -x /root-card/sbin/init ] && mount -t devtmpfs devtmpfs /root-card/dev || { umount /root-card; return 1; }
+            umount -l /tmp; umount -l /sys; umount -l /proc; umount -l /dev
+            exec switch_root -c /dev/console /root-card /sbin/init
+        done
+        i=$((i + 1)); sleep 1
+    done
+    return 1
+}
+
+forever() { while :; do setsid "$@"; sleep 1; done; }
+
+lock_disks || { log 'a disk could not be made read-only: restarting'; sleep 2; reboot -f; }
+start_card || log 'no usable card with Devuan: rescue system instead'
+usb_up || log 'no USB controller yet'
+if ! wait_connected 20; then
+    load_modules
+    make_nodes
+    lock_disks || reboot -f
+    [ -s /config/usb_gadget/rescue/UDC ] || bind_usb
+    # Ask the USB controller for device mode, in case the charger chip did not report the cable.
+    for f in /sys/bus/platform/devices/*.ssusb/mode; do [ -e "$f" ] && echo peripheral >"$f"; done
+    # The screen stays blank, so do not wait for ever: go back to Android.
+    wait_connected 160 || { log 'no USB connection: restarting'; reboot -f; }
+fi
+log 'USB connected'
+make_nodes
+# The shell says nothing until Enter is pressed. A computer that has only just opened the port still echoes
+# for a moment, and would send the prompt back as if it had been typed.
+forever sh -c 'exec </dev/ttyGS0 >/dev/ttyGS0 2>&1
+    read -r _
+    echo "old-phone rescue: root shell, disks read-only. Do not mount anything."
+    exec sh -i' &
+forever /rescue/serve &
+while :; do wait; sleep 1; done

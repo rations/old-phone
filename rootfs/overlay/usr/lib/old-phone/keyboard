@@ -1,0 +1,57 @@
+#!/bin/sh
+#
+# Shows and hides the on-screen keyboard. From Pivuan (configng, branding/jwm/pivuan-keyboard).
+#   keyboard toggle   show it, or hide it if it is showing; starts Onboard first if it is not running
+#   keyboard start    start Onboard hidden, at login, so that the first tap shows it at once
+#   keyboard touch    exit 0: a phone has a touchscreen. Pivuan's programs ask this through /usr/lib/pivuan/keyboard
+name=org.onboard.Onboard
+object=/org/onboard/Onboard/Keyboard
+interface=org.onboard.Onboard.Keyboard
+
+# True if Onboard holds its name on the session bus, i.e. is running.
+running() {
+	dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+		org.freedesktop.DBus.NameHasOwner string:"${name}" 2> /dev/null | grep -q 'boolean true'
+}
+
+# True if the keyboard is showing (Onboard's Visible property).
+visible() {
+	dbus-send --session --print-reply --dest="${name}" "${object}" \
+		org.freedesktop.DBus.Properties.Get string:"${interface}" string:Visible 2> /dev/null \
+		| grep -q 'boolean true'
+}
+
+# Call one of Onboard's methods (Show, Hide).
+call() {
+	dbus-send --session --type=method_call --dest="${name}" "${object}" "${interface}.$1" \
+		> /dev/null 2>&1
+}
+
+case "$1" in
+	toggle)
+		command -v onboard > /dev/null 2>&1 || exit 1
+		if running; then
+			if visible; then call Hide; else call Show; fi
+			exit 0
+		fi
+		# Not running: start it and wait (up to 15 s, the Pi 3 is slow to start Python) for
+		# its name on the bus, then show it.
+		onboard > /dev/null 2>&1 &
+		tries=0
+		until running; do
+			tries=$((tries + 1))
+			[ "${tries}" -le 150 ] || exit 1
+			sleep 0.1
+		done
+		call Show
+		;;
+	start)
+		command -v onboard > /dev/null 2>&1 || exit 0
+		running || onboard > /dev/null 2>&1 &
+		;;
+	touch) ;;
+	*)
+		echo "usage: $0 toggle|start|touch" >&2
+		exit 2
+		;;
+esac

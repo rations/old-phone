@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Phone and texts
+Icon=phone
+Exec=phone-app
+Categories=Network;Telephony;
+StartupNotify=false

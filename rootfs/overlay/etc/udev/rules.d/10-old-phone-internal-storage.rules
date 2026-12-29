@@ -1,0 +1,3 @@
+# The phone's internal storage (UFS) holds Android, the IMEI and the radio calibration. Make every disk and
+# partition on it read-only as it appears, and hide it from file managers. The microSD card is not affected.
+ACTION!="remove", SUBSYSTEM=="block", DEVPATH=="*.ufshc/*", ENV{UDISKS_IGNORE}="1", RUN+="/sbin/blockdev --setro $devnode"
