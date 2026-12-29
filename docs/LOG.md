@@ -5,6 +5,12 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: ringing tone, screenshots and Wi-Fi confirmed by the owner; first part of the charging test
+Kernel `#24`, `phone-app` 0.15. The owner tried the ringing tone when calling out, a screenshot and Wi-Fi: "it all works".
+- **Charging, computer port (0.5 A for the whole phone): 14 minutes, 37 to 40 %,** 100 to 340 mA into the battery, at most 32.9 degrees. Ended by hand; charging is off again.
+  Still to do: up to full, and a wall charger. Off after each start until then.
+- Still to do: the first start of the new kernel (battery icon, splash), Reboot and Shut Down.
+
 ## 2026-12-30: battery icon and splash prepared, long charging test started
 Built and tested in QEMU, **not yet started on the phone**: `out/g51-devuan.img`. The kernel until now is `out/g51-devuan-before-splash.img` (`#24`, built again from the same source).
 - **Battery icon:** `cbatticon` needs `charge_full`, which our driver did not have (`kernel/patches/0005`; `tools/test-charger.sh` passes). It is the design value: the battery's age is not measured.
