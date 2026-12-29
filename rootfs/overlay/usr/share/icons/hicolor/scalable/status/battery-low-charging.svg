@@ -1,0 +1,75 @@
+<!-- Pivuan's battery-low (from Haiku, MIT licence: docs/SOURCES.md) with a lightning bolt -->
+<svg width="64" height="64" viewBox="0 0 6528 6528" xmlns="http://www.w3.org/2000/svg">
+<path id="shape_0" d="M 4896 4080 C 4896 4080 4488 4080 4488 4080 C 4488 4080 2652 6528 2652 6528 C 2652 6528 4896 6528 4896 6528 C 5571 6528 6120 5979 6120 5304 C 6120 4628 5571 4080 4896 4080 Z " style="fill:#000100;stroke:none;fill-opacity:0.44;" />
+<path id="shape_1" d="M 1020 3876 C 1022 4438 1748 4896 2652 4896 C 3551 4896 4281 4438 4284 3876 C 4284 3876 4284 1428 4284 1428 C 4284 864 3553 408 2652 408 C 1750 408 1020 864 1020 1428 C 1020 1428 1020 3876 1020 3876 Z M 4281 3874 C 4284 4437 3551 4896 2652 4896 C 1748 4896 1017 4437 1020 3874 C 1020 3874 1020 5100 1020 5100 C 1022 5775 1748 6324 2652 6324 C 3551 6324 4281 5775 4284 5100 C 4284 5100 4281 3874 4281 3874 Z " style="stroke-width:408;stroke-linejoin:round;stroke-linecap:round;stroke:#000100;fill:none;" />
+<g>
+<defs>
+<linearGradient id="id1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.25,0,0,0.25,2652,4896)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffffff" />
+<stop offset="16.86%" stop-color="#a1a1a1" />
+<stop offset="82.35%" stop-color="#ffffff" />
+<stop offset="100%" stop-color="#828282" />
+</linearGradient>
+</defs>
+<path id="shape_2" d="M 1020 3876 C 1022 4438 1748 4896 2652 4896 C 3551 4896 4281 4438 4284 3876 C 4284 3876 4284 1428 4284 1428 C 4284 1991 3553 2448 2652 2448 C 1750 2448 1020 1991 1020 1428 C 1020 1428 1020 3876 1020 3876 Z " style="fill:url(#id1);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="id2" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.25,0,0,0.25,2652,4896)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ff8400" />
+<stop offset="16.86%" stop-color="#c36705" />
+<stop offset="82.35%" stop-color="#ff8400" />
+<stop offset="100%" stop-color="#c36603" />
+</linearGradient>
+</defs>
+<path id="shape_3" d="M 4281 3874 C 4284 4437 3551 4896 2652 4896 C 1748 4896 1017 4437 1020 3874 C 1020 3874 1020 5100 1020 5100 C 1022 5775 1748 6324 2652 6324 C 3551 6324 4281 5775 4284 5100 C 4284 5100 4281 3874 4281 3874 Z " style="fill:url(#id2);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="id3" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.163394,0.228918,-0.356094,0.254169,3688.96,259.2)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffffff" />
+<stop offset="100%" stop-color="#cccccc" />
+</linearGradient>
+</defs>
+<path id="shape_4" d="M 1020 1428 C 1020 864 1750 408 2652 408 C 3553 408 4284 864 4284 1428 C 4284 1991 3553 2448 2652 2448 C 1750 2448 1020 1991 1020 1428 Z " style="fill:url(#id3);stroke:none;" />
+</g>
+<g>
+<defs>
+<radialGradient id="id4" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.375,0,0,0.375,2652,1632)" cx="0" cy="0" r="6528">
+<stop offset="0%" stop-color="#666666" />
+<stop offset="100%" stop-color="#010101" />
+</radialGradient>
+</defs>
+<path id="shape_5" d="M 4080 1428 C 4080 1878 3440 2244 2652 2244 C 1863 2244 1224 1878 1224 1428 C 1224 977 1863 612 2652 612 C 3440 612 4080 977 4080 1428 Z " style="fill:url(#id4);stroke:none;" />
+</g>
+<path id="shape_6" d="M 1836 816 C 1836 590 2201 408 2652 408 C 3102 408 3468 590 3468 816 C 3468 816 3468 1224 3468 1224 C 3468 1449 3102 1632 2652 1632 C 2201 1632 1836 1449 1836 1224 C 1836 1224 1836 816 1836 816 Z " style="stroke-width:408;stroke-linejoin:round;stroke-linecap:round;stroke:#000100;fill:none;" />
+<g>
+<defs>
+<linearGradient id="id5" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.125,0,0,0.125,2652,1224)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#999999" />
+<stop offset="24.71%" stop-color="#cccccc" />
+<stop offset="100%" stop-color="#868686" />
+</linearGradient>
+</defs>
+<path id="shape_7" d="M 1836 816 C 1836 590 2201 408 2652 408 C 3102 408 3468 590 3468 816 C 3468 816 3468 1224 3468 1224 C 3468 1449 3102 1632 2652 1632 C 2201 1632 1836 1449 1836 1224 C 1836 1224 1836 816 1836 816 Z " style="fill:url(#id5);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="id6" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.069754,0.103727,-0.207455,0.139507,3917.44,430.08)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#ffffff" />
+<stop offset="100%" stop-color="#9e9e9e" />
+</linearGradient>
+</defs>
+<path id="shape_8" d="M 1836 816 C 1836 590 2201 408 2652 408 C 3102 408 3468 590 3468 816 C 3468 1041 3102 1224 2652 1224 C 2201 1224 1836 1041 1836 816 Z " style="fill:url(#id6);stroke:none;" />
+</g>
+<g>
+<defs>
+<linearGradient id="id7" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.036276,0.066367,-0.159517,0.060372,3102.1,622.71)" x1="-6528" x2="6528" y1="-6528" y2="-6528">
+<stop offset="0%" stop-color="#f3f3f3" />
+<stop offset="100%" stop-color="#c2c2c2" />
+</linearGradient>
+</defs>
+<path id="shape_9" d="M 2056.36 798.41 C 2056.36 666.59 2312.21 560.43 2628.35 560.43 C 2943.79 560.43 3200.34 666.59 3200.34 798.41 C 3200.34 929.65 2943.79 1036.39 2628.35 1036.39 C 2312.21 1036.39 2056.36 929.65 2056.36 798.41 Z " style="fill:url(#id7);stroke:none;" />
+</g>
+<path d="M5300 2350L3500 4650H4550L4050 6350L6150 3850H4950Z" style="fill:#ffe14a;stroke:#000;stroke-width:230;stroke-linejoin:round;"/>
+</svg>

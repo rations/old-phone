@@ -43,6 +43,8 @@ cp "${THIRD_PARTY:-$HOME/third_party}/motog62-kernel/kernel.config" "$build/.con
     --enable MMI_UNIT_INFO \
     `# For pivuan-long-press, which gives X a pointer of its own.` \
     --enable INPUT_UINPUT \
+    `# For a start without text on the screen.` \
+    --enable NULL_TTY \
     --set-str EXTRA_FIRMWARE "$touch regulatory.db regulatory.db.p7s" --set-str EXTRA_FIRMWARE_DIR "$build/firmware"
 # Left alone when nothing changed, so that a rebuild is quick.
 cmp -s "$build/.config.new" "$build/.config.base" || { cp "$build/.config.new" "$build/.config.base"; cp "$build/.config.new" "$build/.config"; }
@@ -52,19 +54,21 @@ make -C "$src" O="$build" -j"$jobs" Image qcom/sm4350-motorola-cypfq.dtb
 # DEBUG=1: for a kernel that stops early. The stub leaves marks, our own early console shows every start step on
 # the screen (the usual screen driver is off, as both would write to the same screen), and each CPU says it is alive.
 cmdline='console=tty0 loglevel=7'
+# Devuan starts with a splash. The text goes to a console that shows nothing, and still into the log and the record of a crash.
+devuan='console=ttynull loglevel=7 logo.nologo vt.global_cursor_default=0 splash'
 marks=()
 if [[ ${DEBUG:-0} = 1 ]]; then
     cmdline='earlycon=simplefb,0x85200000,1080x2460 keep_bootcon initcall_blacklist=simpledrm_platform_driver_init ignore_loglevel initcall_debug oldphone.alive=1 log_buf_len=1M'
-    marks=(--marks)
+    devuan=$cmdline marks=(--marks)
 fi
 # After a crash it restarts by itself, to fastboot (see the device tree), after 20 seconds.
 # Two images with the same kernel. g51-boot.img stops at the rescue shell. g51-devuan.img goes on to the
 # Devuan system on the microSD card.
-pack() {
+pack() {   # image, start of the command line, end of it
     "$root/kernel/boot/pack.py" "$build/arch/arm64/boot/Image" "$build/arch/arm64/boot/dts/qcom/sm4350-motorola-cypfq.dtb" \
         "$root/out/$1" "${marks[@]}" \
-        --cmdline "$cmdline panic=20 clk_ignore_unused pd_ignore_unused rdinit=/init androidboot.device=cypfq${2:+ $2}"
+        --cmdline "$2 panic=20 clk_ignore_unused pd_ignore_unused rdinit=/init androidboot.device=cypfq${3:+ $3}"
     ls -l "$root/out/$1"
 }
-pack g51-boot.img
-pack g51-devuan.img oldphone.root=4784000.mmc
+pack g51-boot.img "$cmdline"
+pack g51-devuan.img "$devuan" oldphone.root=4784000.mmc

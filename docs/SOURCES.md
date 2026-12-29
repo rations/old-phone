@@ -47,3 +47,5 @@ kernel, and write our own version of any script rather than publishing a copy.
 |---|---|
 | `kernel/firmware/regulatory.db`, `.p7s` | Debian `wireless-regdb` 2026.09.03-1~deb13u1, the "upstream" pair; ISC licence |
 | `rootfs/overlay/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin` | gitlab.com/kernel-firmware/linux-firmware, `ath10k/WCN3990/hw1.0`, fetched 2026-12-29; 60 bytes that only describe the firmware |
+| `rootfs/overlay/usr/share/icons/hicolor/scalable/status/battery-*.svg` | github.com/rations/pivuan, `icon-theme`: Haiku's battery icons (Copyright Haiku, Inc. and contributors, MIT licence), with a lightning bolt or cross added here |
+| `rootfs/overlay/usr/share/plymouth/themes/old-phone/old-phone.script` | github.com/rations/pivuan, `plymouth-theme` 1.0.1, with another size, place and background |

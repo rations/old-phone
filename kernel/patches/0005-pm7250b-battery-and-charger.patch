@@ -45,7 +45,7 @@ one; Motorola's own table for it is within 1 degree of the general table from 0 
 +obj-$(CONFIG_CHARGER_PM7250B)	+= pm7250b_charger.o
 --- a/drivers/power/supply/pm7250b_charger.c
 +++ b/drivers/power/supply/pm7250b_charger.c
-@@ -0,0 +1,671 @@
+@@ -0,0 +1,674 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Battery and charger of the Qualcomm PM7250B ("SMB5" charger, "QG" gauge)
@@ -467,6 +467,7 @@ one; Motorola's own table for it is within 1 degree of the general table from 0 
 +	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 +	POWER_SUPPLY_PROP_CURRENT_NOW,
 +	POWER_SUPPLY_PROP_TEMP,
++	POWER_SUPPLY_PROP_CHARGE_FULL,
 +	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
 +	POWER_SUPPLY_PROP_CHARGE_NOW,
 +	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
@@ -519,6 +520,8 @@ one; Motorola's own table for it is within 1 degree of the general table from 0 
 +			return -ENODATA;
 +		val->intval = chg->temp;
 +		break;
++	/* The age of the battery is not measured: the charge is counted against what it held when new. */
++	case POWER_SUPPLY_PROP_CHARGE_FULL:
 +	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
 +		val->intval = chg->info->charge_full_design_uah;
 +		break;

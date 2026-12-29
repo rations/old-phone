@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=old-phone
+Description=Pivuan's boot splash, where the logo of the phone's desktop is
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/pivuan
+ScriptFile=/usr/share/plymouth/themes/old-phone/old-phone.script

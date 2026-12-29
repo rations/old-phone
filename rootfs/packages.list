@@ -59,6 +59,9 @@ pcmanfm
 libfm-modules
 viewnior
 pivuan-screenshot
+# the battery in the panel
+cbatticon
+# The splash (plymouth, pivuan-plymouth-theme) is in build-rootfs.sh.
 fonts-dejavu-core
 
 # --- modem. ModemManager, rmtfs and 81voltd are our own builds (packages/build.sh), put in by build-rootfs.sh; the

@@ -1,0 +1,46 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          old-phone-splash
+# Required-Start:    mountdevsubfs udev
+# Required-Stop:     $remote_fs
+# X-Start-Before:    checkroot
+# Default-Start:     S
+# Default-Stop:      0 6
+# Short-Description: Pivuan's splash while the phone starts, stops or restarts
+# Description:       plymouth usually starts from Devuan's initramfs. This phone has another one, so it starts here.
+#                    /etc/init.d/plymouth calls "hand-over" when the phone has started.
+### END INIT INFO
+# Only with "splash" on the kernel's command line: images for looking for faults keep their text.
+grep -qw splash /proc/cmdline && [ -x /usr/sbin/plymouthd ] || exit 0
+
+splash() {   # boot | shutdown | reboot, option
+    mkdir -p /run/plymouth /run/sendsigs.omit.d
+    # The pid file keeps it alive when all other programs are ended.
+    /usr/sbin/plymouthd --mode="$1" $2 --pid-file=/run/sendsigs.omit.d/plymouth \
+        --kernel-command-line='splash plymouth.ignore-serial-consoles plymouth.splash=old-phone plymouth.force-scale=1' &&
+        /usr/bin/plymouth show-splash
+}
+
+case "$1" in
+    start) splash boot ;;   # with what the start scripts say in /var/log/boot.log
+    hand-over)
+        plymouth --ping || exit 0
+        # It lets go of the screen, but its picture stays until the desktop has drawn over it.
+        plymouth deactivate
+        (
+            i=0
+            while ! pidof jwm >/dev/null && [ $i -lt 60 ]; do i=$((i + 1)); sleep .5; done
+            sleep 2
+            if pidof jwm >/dev/null; then plymouth quit --retain-splash; else plymouth quit; fi
+        ) </dev/null >/dev/null 2>&1 & ;;
+    stop)
+        # The desktop holds the screen until it has ended.
+        i=0
+        while pidof Xorg X >/dev/null && [ $i -lt 30 ]; do
+            [ $i != 5 ] || pkill -x xinit
+            i=$((i + 1)); sleep .1
+        done
+        case "$(runlevel)" in *6) splash reboot --no-boot-log ;; *) splash shutdown --no-boot-log ;; esac ;;
+    restart | force-reload | status) ;;
+    *) echo "Usage: $0 start|hand-over|stop" >&2; exit 3 ;;
+esac

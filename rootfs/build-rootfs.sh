@@ -81,6 +81,9 @@ echo 'GS0:2345:respawn:/sbin/getty -L ttyGS0 115200 vt100' >>/etc/inittab
 /usr/lib/aarch64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas
 update-rc.d old-phone-firstboot defaults
 update-rc.d old-phone-usb defaults
+update-rc.d old-phone-splash defaults
+# It would end the splash before the desktop is there.
+update-rc.d pivuan-splash disable
 chmod 600 /etc/NetworkManager/system-connections/*.nmconnection   # or NetworkManager ignores them
 for s in old-phone-sound old-phone-modem modemmanager 81voltd q6voiced; do update-rc.d $s defaults; done
 # The host keys belong to one phone, not to the image: old-phone-firstboot makes them.
@@ -98,6 +101,8 @@ S
     --setup-hook='mkdir -p "$1/etc/apt/preferences.d" "$1/usr/share/keyrings" "$1/run/old-phone-in"' \
     --setup-hook="cp '$work/in/overlay/etc/apt/preferences.d/old-phone' \"\$1/etc/apt/preferences.d/\"" \
     --setup-hook="cp '$pivuan_keys' \"\$1/usr/share/keyrings/\"" \
+    `# The splash takes the place of bootlogd, which is in the base set and which plymouth cannot be with.` \
+    --customize-hook='APT_CONFIG="$MMDEBSTRAP_APT_CONFIG" apt-get --yes install plymouth plymouth-label pivuan-plymouth-theme bootlogd-' \
     --customize-hook="cp -R '$work/in/.' \"\$1/run/old-phone-in/\"" \
     --customize-hook="cp -R --no-preserve=ownership '$work/in/overlay/.' \"\$1/\"" \
     --customize-hook='rm -f "$1/etc/apt/sources.list" "$1/etc/apt/sources.list.d/0000"* "$1/etc/apt/sources.list.d/main"*' \

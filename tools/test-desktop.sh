@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts Devuan with its desktop in QEMU, on a made-up screen like the one the G51's bootloader leaves behind,
 # and saves a picture of it as out/desktop.png. It touches no phone. It uses the G51 kernel, but QEMU's hardware.
+#   SPLASH='8 12 16' tools/test-desktop.sh    starts with the splash, and saves pictures of those seconds as out/splash-8.png ...
 set -euo pipefail
 export PATH=$PATH:/usr/sbin:/sbin
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -37,10 +38,15 @@ machine=(-M virt -cpu cortex-a76 -smp 6 -m 3072 -display none -nic none -no-rebo
 };
 D
 } | dtc -q -I dts -O dtb -o "$work/s.dtb"
-{ sleep "${WAIT:-40}"; echo "pmemsave 0x85200000 0xc00000 \"$work/fb\""; sleep 1; echo quit; } |
+screen='console=tty0'
+[[ -z ${SPLASH:-} ]] || screen='console=ttynull logo.nologo vt.global_cursor_default=0 splash'
+{ now=0
+  for t in ${SPLASH:-}; do sleep $((t - now)); now=$t; echo "pmemsave 0x85200000 0xc00000 \"$work/fb-$t\""; done
+  sleep $((${WAIT:-40} - now)); echo "pmemsave 0x85200000 0xc00000 \"$work/fb\""; sleep 1; echo quit; } |
     "$qemu" "${machine[@]}" -dtb "$work/s.dtb" -kernel "$out/build-g51/arch/arm64/boot/Image" -monitor stdio \
-        -append 'console=tty0 console=ttyAMA0 loglevel=7 rdinit=/init oldphone.root=virtio0' -serial "file:$work/console" >/dev/null
-python3 -I - "$work/fb" "$out/desktop.png" <<'PY'
+        -append "$screen console=ttyAMA0 loglevel=7 rdinit=/init oldphone.root=virtio0" -serial "file:$work/console" >/dev/null
+for t in "" ${SPLASH:-}; do
+python3 -I - "$work/fb${t:+-$t}" "$out/$([[ -n $t ]] && echo "splash-$t" || echo desktop).png" <<'PY'
 import struct, sys, zlib
 f = open(sys.argv[1], "rb").read()
 w, h = 1080, 2460
@@ -54,6 +60,7 @@ chunk = lambda n, c: struct.pack(">I", len(c)) + n + c + struct.pack(">I", zlib.
 open(sys.argv[2], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w // 2, h // 2, 8, 2, 0, 0, 0))
                               + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b""))
 PY
+done
 cp "$work/console" "$out/desktop-console.log"
 fsck.ext4 -fy "$work/disk" >/dev/null 2>&1 || true
 show() { debugfs -R "cat $1" "$work/disk" 2>/dev/null; }

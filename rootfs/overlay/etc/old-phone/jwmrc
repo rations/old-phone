@@ -32,6 +32,8 @@
     <StartupCommand>/usr/lib/old-phone/keyboard start</StartupCommand>
     <StartupCommand>/usr/lib/pivuan/long-press start</StartupCommand>
     <StartupCommand>/usr/lib/old-phone/keep-phone</StartupCommand>
+    <!-- The battery. A tap opens the readings. Below 3.3 V the kernel switches the phone off by itself. -->
+    <StartupCommand>cbatticon --icon-type standard --hide-notification --update-interval 10 --command-left-click 'lxterminal -t Status -e "watch -t -n 5 phone-status"'</StartupCommand>
     <Desktops width="1" height="1">
         <!-- The Pivuan logo in the top third, for a screen of 1080 x 2460 -->
         <Background type="image">/usr/share/old-phone/background.png</Background>

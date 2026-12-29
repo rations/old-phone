@@ -5,6 +5,17 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: battery icon and splash prepared, long charging test started
+Built and tested in QEMU, **not yet started on the phone**: `out/g51-devuan.img`. The kernel until now is `out/g51-devuan-before-splash.img` (`#24`, built again from the same source).
+- **Battery icon:** `cbatticon` needs `charge_full`, which our driver did not have (`kernel/patches/0005`; `tools/test-charger.sh` passes). It is the design value: the battery's age is not measured.
+  Pivuan's icons have no pictures for "charging", so there are new ones: its four batteries with a lightning bolt.
+- **Splash:** Pivuan's plymouth theme, larger and where the desktop's logo is. Our start system has no plymouth, so `/etc/init.d/old-phone-splash` starts it once udev runs. It keeps its
+  picture until the desktop has drawn. In QEMU: black, splash, desktop, with no text and no gap. plymouth cannot be installed with `bootlogd`; it writes `/var/log/boot.log` instead.
+- The kernel's text goes to `ttynull`: with `console=tty2` it still came to the screen. `DEBUG=1` images and `g51-boot.img` keep their text.
+- Found in Pivuan's theme 1.0.1: a white ring in the top left corner. `Sprite()` without a picture takes the global variable `image`, which a loop leaves set. Fixed in our copy.
+- **Charging test** with the running kernel (`#24`): `tools/charge-watch.sh` switches charging on, notes it every 20 s and stops at 45 degrees. From 37 %, computer port (0.5 A for the whole phone),
+  screen lit: 120 to 260 mA into the battery, 31 degrees.
+
 ## 2026-12-30: ringing tone, Wi-Fi icon, screenshots, files and pictures, Reboot and Shut Down in the menu
 Kernel `#24`, no restart. `phone-app` 0.15. Checked on the phone with pretend touches, keys and pictures of the screen, and by `tools/test-phone-app.py`. Not yet tried by the owner.
 - **Ringing tone:** the network sends none, so the program plays one (`ringback.wav`, Australian tone and rhythm) from "Ringing..." until the answer. In a pretend call the tone was

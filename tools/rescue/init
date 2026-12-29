@@ -124,7 +124,11 @@ start_card() {
 forever() { while :; do setsid "$@"; sleep 1; done; }
 
 lock_disks || { log 'a disk could not be made read-only: restarting'; sleep 2; reboot -f; }
-start_card || log 'no usable card with Devuan: rescue system instead'
+if ! start_card; then
+    log 'no usable card with Devuan: rescue system instead'
+    # The image with the splash keeps the log off the screen.
+    ! grep -qw splash /proc/cmdline || echo 'No card with Devuan found. The rescue system runs instead (USB cable to the computer).' >/dev/tty0
+fi
 usb_up || log 'no USB controller yet'
 if ! wait_connected 20; then
     load_modules
