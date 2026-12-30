@@ -17,7 +17,14 @@
 # The option counts only when Brave starts: a window opened while Brave runs keeps its setting.
 #
 real="$(readlink -f "$0").distrib"
-# On a phone: scroll bars that lie over the page and take no width.
+# On a phone: scroll bars that lie over the page and take no width; and it says that it is a phone, else sites such as
+# YouTube send their page for computers, which is wider than the screen. Chromium's own --use-mobile-user-agent does nothing on
+# Linux. The number is that of the Chromium in it.
+version="$("${real}" --version 2>/dev/null | sed 's/^[^0-9]*\([0-9][0-9]*\)\..*/\1/')"
+case "${version}" in
+	'' | *[!0-9]*) ;;
+	*) set -- --user-agent="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Mobile Safari/537.36" "$@" ;;
+esac
 set -- --enable-features=OverlayScrollbar "$@"
 config="${XDG_CONFIG_HOME:-${HOME}/.config}/pivuan/desktop.conf"
 

@@ -1,10 +1,25 @@
 #!/bin/sh
-# screen off   no touch and no light, for a pocket or an ear
+# screen off             no touch and no light, for a pocket or an ear
 # screen on
+# screen turned          everything a quarter to the right, for a phone held sideways with its top to the left; the touchscreen with it
+# screen upright
 # The light can only be switched when the kernel drives the panel (/sys/class/backlight); without that the screen is only black.
 # A device that is off is listed with a mark before its name.
-xinput list --name-only 2>/dev/null | sed 's/^[^A-Za-z0-9]*//' | grep -i touchscreen | while read -r t; do
-    xinput "$( [ "$1" = off ] && echo disable || echo enable)" "$t"
-done
-for b in /sys/class/backlight/*/bl_power; do [ -w "$b" ] && { [ "$1" = off ] && echo 4 || echo 0; } >"$b"; done
+touchscreens() { xinput list --name-only 2>/dev/null | sed 's/^[^A-Za-z0-9]*//' | grep -i touchscreen; }
+case $1 in
+turned | upright)
+    if [ "$1" = turned ]; then way=right matrix='0 1 0 -1 0 1 0 0 1'; else way=normal matrix='1 0 0 0 1 0 0 0 1'; fi
+    screen=$(xrandr | awk '$2 == "connected" {print $1; exit}')
+    # Only if it is not so already: a change makes the screen black for a moment.
+    xrandr | grep "^$screen " | sed 's/(.*//' | grep -q ' right ' && is=right || is=normal
+    [ "$way" = "$is" ] || xrandr --output "$screen" --rotate "$way"
+    # The pointer of pivuan-long-press gets places on the screen, not on the glass.
+    touchscreens | grep -v '^Pivuan long press' | while read -r t; do
+        # shellcheck disable=SC2086
+        xinput set-prop "$t" 'Coordinate Transformation Matrix' $matrix
+    done ;;
+on | off)
+    touchscreens | while read -r t; do xinput "$( [ "$1" = off ] && echo disable || echo enable)" "$t"; done
+    for b in /sys/class/backlight/*/bl_power; do [ -w "$b" ] && { [ "$1" = off ] && echo 4 || echo 0; } >"$b"; done ;;
+esac
 exit 0

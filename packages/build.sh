@@ -60,7 +60,7 @@ for p in "${want[@]}"; do
         build='mkdir -p pkg/usr/bin && gcc -O2 -o pkg/usr/bin/q6voiced q6voiced.c $(pkgconf --cflags --libs dbus-1 alsa) && strip pkg/usr/bin/q6voiced' ;;
     phone)
         cp "$root/phone/phone.cpp" "$w/"
-        name=old-phone-app version=0.16 depends='libc6, adwaita-icon-theme, sox, libsox-fmt-mp3, libstdc++6, libgtk-3-0t64, libx11-6, libxi6, libxtst6, libsqlite3-0, modemmanager, alsa-utils'
+        name=old-phone-app version=0.17 depends='libc6, adwaita-icon-theme, sox, libsox-fmt-mp3, libstdc++6, libgtk-3-0t64, libx11-6, libxi6, libxtst6, libsqlite3-0, modemmanager, alsa-utils'
         text='Calls, texts and contacts, for ModemManager'
         build='mkdir -p pkg/usr/bin && g++ -std=c++17 -O2 -Wall -Wextra -o pkg/usr/bin/phone-app phone.cpp $(pkgconf --cflags --libs gtk+-3.0) -lsqlite3 -lX11 -lXext -lXi -lXtst && strip pkg/usr/bin/phone-app' ;;
     player)
@@ -70,7 +70,7 @@ for p in "${want[@]}"; do
         build='install -D -m 755 pivuan-player pkg/usr/bin/pivuan-player && install -D -m 644 pivuan-player.desktop pkg/usr/share/applications/pivuan-player.desktop' ;;
     camera)
         cp "$root"/apps/pivuan-camera/* "$w/"
-        name=pivuan-camera version=1.1 depends='libc6, libstdc++6, libgtk-3-0t64, libx11-6, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-libcamera (>= 0.8), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-gl, gstreamer1.0-alsa, gstreamer1.0-plugins-ugly, gstreamer1.0-libav'
+        name=pivuan-camera version=1.2 depends='libc6, libstdc++6, libgtk-3-0t64, libx11-6, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-libcamera (>= 0.8), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-gl, gstreamer1.0-alsa, gstreamer1.0-plugins-ugly, gstreamer1.0-libav'
         text='Photos and videos on a phone, with buttons for a finger'
         inside 'apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev' >"$out/$p.log" 2>&1
         build='mkdir -p pkg/usr/bin && g++ -std=c++17 -O3 -Wall -Wextra -o pkg/usr/bin/pivuan-camera pivuan-camera.cpp $(pkgconf --cflags --libs gtk+-3.0 gio-unix-2.0 gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 x11) && strip pkg/usr/bin/pivuan-camera && install -D -m 644 pivuan-camera.desktop pkg/usr/share/applications/pivuan-camera.desktop && install -D -m 644 pivuan-camera.svg pkg/usr/share/icons/hicolor/scalable/apps/pivuan-camera.svg' ;;

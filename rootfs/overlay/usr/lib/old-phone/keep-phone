@@ -6,6 +6,7 @@ while owned=$(ask NameHasOwner string:org.oldphone.Phone); do
     case $owned in
     *true*) sleep 5 ;;   # started from the menu in the meantime
     *)
+        /usr/lib/old-phone/screen upright   # if an earlier one ended with the screen turned
         phone-app --hidden
         logger -t keep-phone "the phone program ended ($?)"
         # It may have ended while the screen was dark and touch off.

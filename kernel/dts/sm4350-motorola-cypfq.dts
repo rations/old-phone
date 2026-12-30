@@ -395,7 +395,7 @@
 
 		lens-focus = <&cam_main_focus>;
 		orientation = <1>; /* on the back */
-		rotation = <90>;
+		rotation = <270>;
 
 		port {
 			cam_main_out: endpoint {

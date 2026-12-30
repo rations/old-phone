@@ -353,6 +353,27 @@ def tap(role, name=None):
     time.sleep(.5)
 
 
+def browser():
+    """A pretend browser in full screen, without a window manager: it says itself that it is in front. Escape ends it."""
+    b = start('python3', '-c', """import gi; gi.require_version('Gtk', '3.0'); gi.require_version('GdkX11', '3.0')
+from gi.repository import Gdk, GdkX11, GLib, Gtk
+import ctypes
+w = Gtk.Window(type=Gtk.WindowType.POPUP); w.set_wmclass('brave-origin', 'Brave-origin'); w.set_default_size(1080, 2100); w.show_all()
+w.connect('key-press-event', lambda _, e: e.keyval == Gdk.KEY_Escape and Gtk.main_quit())
+x = ctypes.CDLL('libX11.so.6'); x.XOpenDisplay.restype = ctypes.c_void_p; d = ctypes.c_void_p(x.XOpenDisplay(None))
+atom = lambda n: x.XInternAtom(d, n, 0)
+def say(window, name, kind, value):
+    x.XChangeProperty(d, ctypes.c_ulong(window), atom(name), ctypes.c_ulong(kind), 32, 0, ctypes.byref(ctypes.c_ulong(value)), 1); x.XSync(d, 0)
+me, root = w.get_window().get_xid(), Gdk.get_default_root_window()
+GLib.timeout_add(400, lambda: say(me, b'_NET_WM_STATE', 4, atom(b'_NET_WM_STATE_FULLSCREEN')))   # GTK clears it at first
+w.get_window().focus(0); x.XSetInputFocus(d, ctypes.c_ulong(me), 1, 0)
+GLib.timeout_add(300, lambda: x.XSetInputFocus(d, ctypes.c_ulong(me), 1, 0) + x.XSync(d, 0) + 1)   # after a call, as a window manager would
+say(GdkX11.X11Window.get_xid(root), b'_NET_ACTIVE_WINDOW', 33, me)
+print('open', flush=True); Gtk.main()""", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    assert b.stdout.readline() == 'open\n'
+    return b
+
+
 def menu(stuck=False):
     """Another program's menu: it takes all touches and keys until Escape; a stuck one until a touch ends."""
     m = start('python3', '-c', """import gi; gi.require_version('Gtk', '3.0')
@@ -615,6 +636,27 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         check('the time until the screen goes dark can be changed', ui('button', 'Screen turns off: after 5 minutes') and
               data("select value from settings where name = 'dark after'") == [('300',)])
         picture('5-status-dark')
+        turned = lambda want: until(lambda: light() == want)  # noqa: E731
+        b = browser()
+        check('a video in full screen turns the screen', turned('turned'))
+        check('with two buttons', ui('button', 'Turn') and ui('button', 'Leave full screen'))
+        picture('17-full-screen')
+        tap('button', 'Turn')
+        check('one turns it back, for a tall video', turned('upright') and not until(lambda: light() == 'turned', 1))
+        tap('button', 'Turn')
+        check('and again', turned('turned'))
+        check('the buttons go away by themselves', until(lambda: not ui('button', 'Turn', .3), 9))
+        call = mm.ring('+61400000001')
+        check('a call is upright', turned('upright') and ui('button', 'Answer'))
+        mm.change(call, 7)
+        check('after it the video is turned again', turned('turned'))
+        power_key()
+        check('a dark screen is upright', light() == 'off' and 'upright' in (work / 'light').read_text().split()[-2:])
+        power_key()
+        slide(.12, .95)
+        check('and unlocked, turned', turned('turned'))
+        tap('button', 'Leave full screen')
+        check('the other button ends it', until(lambda: b.poll() is not None) and turned('upright'))
     elif part == '4':  # missed calls, brightness, sound, colours
         news = lambda tab, n: until(lambda: ui('radio button', tab).get_description() == (f'{n} new' if n else ''), 4)  # noqa: E731
         def missed(number):

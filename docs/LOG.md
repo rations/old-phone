@@ -5,6 +5,23 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: main camera the right way up, calmer focus, videos in the browser turn the screen
+Same kernel (`#37`). `pivuan-camera` 1.2, `phone-app` 0.17. From the owner's first use of the cameras and the browser.
+- **Fault: photos, videos and preview of the main camera were upside down.** Both sensors sit the same way in the phone; the main one had been turned the other way, as it was only tried lying flat. Now one
+  turn for both, also for where a tap focuses. The board file says so too, from the next kernel on. The owner's new photos and video from both cameras are the right way up.
+- **Fault: the main camera kept focusing, worst in a video.** Every change of the view, even a small one, sent the lens through its whole range: 2.4 s of blur. Now it focuses by itself only when the picture stands
+  still and has lost its fine lines, and climbs in small steps from where the lens is. While the phone moves all the time, only after three seconds without anything sharp. 30 s of video while walking around: 4 short
+  corrections. The owner: "a lot better". The search for the start and for a tap leaves out the part of the range in which nothing was ever sharp (below 320; a room is sharp from 500 to 580).
+- A photo waits until the focus is found, and a search that is cut off leaves the lens where it was sharp.
+- **Fault: YouTube's page was wider than the screen.** It sent the page for computers. The browser now says that it is a phone (`pivuan-brave`). Chromium's own `--use-mobile-user-agent` does nothing here.
+- **Fault: after a video in full screen, the browser's window was wider than the screen,** as Chromium takes its smallest size, 500 points. `phone-app` maximizes it again.
+- **Full screen in the browser turns the whole screen** a quarter (`screen turned`: RandR, and the touchscreen with it), and back at the end, for a call and when the screen goes dark. After a touch, two buttons
+  at the edge for 4 s: turn it, and leave full screen. Tried with a page of our own; YouTube itself is still to be tried by the owner.
+- Each turn switches the panel off and on, and the kernel then says `disp_cc_mdss_pclk0_clk status stuck at 'on'`, with a call trace. 10 turns in a row went well.
+- **Wall charger, first time:** recognized (DCP, 1.5 A). 8 minutes, 51 to 54 %, 0.7 to 0.9 A into the battery, 37.7 to 39.6 degrees. Ended by unplugging. Up to full: still to do.
+- **The screen at full light uses more than a computer's port gives:** at 0.5 A the battery gained 175 mA with the light at 300 of 1023, and lost 69 mA at 1023, nothing else running. It then reads "Not charging".
+- `tools/test-camera.sh` and all parts of `tools/test-phone-app.py` pass, with new ones for the turned screen.
+
 ## 2026-12-30: front camera: works
 Kernel `#37`, started from memory. Before: `out/g51-devuan-before-front.img`. New: our own driver for the S5K3L6 (`0017`), one line in the receiver (`0018`), libcamera `+oldphone2`, `pivuan-camera` 1.1.
 Mainline has no driver for this sensor. The full size, the start values and the pins are from this phone's stock settings, the values for the half size from Purism's GPL driver for the Librem 5.

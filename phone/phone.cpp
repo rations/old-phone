@@ -173,9 +173,9 @@ static struct {
     int wifi = -1, wifi_size = 64;      // the strength of the Wi-Fi network in use, 0 to 100, or -1: none
 } A;
 
-static gboolean poll(gpointer);
+static gboolean poll(gpointer), watch_browser(gpointer);
 static void set_modes(bool with_5g), set_switch(GtkWidget *w, bool on), show_data(), show_badges(), looked(), open_page(const string &);
-static void set_dark(bool dark), show_recent(), show_threads(), show_lines(), show_people(), show_status(), show_call(), draw_icon(), draw_wifi(), who_gets_fingers();
+static void set_dark(bool dark), show_recent(), show_threads(), show_lines(), show_people(), show_status(), show_call(), draw_icon(), draw_wifi(), who_gets_fingers(), set_turned(bool);
 
 static void say(const string &text) {   // for some seconds, over the page
     static guint timer;
@@ -661,6 +661,7 @@ static void show_call() {
     gtk_button_set_label(GTK_BUTTON(A.hangup), ringing ? "Refuse" : "Hang up");
     gtk_stack_set_visible_child_name(GTK_STACK(A.top), "call");
     if (!was) {
+        set_turned(false);
         dialogs_aside(true);
         // Over everything, the panel too: nothing but the buttons of the call can be touched.
         gtk_window_fullscreen(GTK_WINDOW(A.window));
@@ -1893,6 +1894,7 @@ static void set_dark(bool dark) {
     A.slide = 0;
     if (!dark) A.lit = g_get_monotonic_time();
     bool shade = dark || (A.locked && A.shown.empty());
+    if (shade) set_turned(false);
     if (dark) stop_hearing();
     if (shade || !A.shown.empty()) close_menus();
     if (shade) {
@@ -1911,7 +1913,7 @@ static void power_key() {
     set_dark(!A.dark);
 }
 
-static int idle_seconds() {   // since the last touch or key
+static gint64 idle_ms() {   // since the last touch or key
     static XSyncCounter counter = None;
     Display *d = gdk_x11_get_default_xdisplay();
     if (!counter) {
@@ -1923,9 +1925,11 @@ static int idle_seconds() {   // since the last touch or key
     }
     XSyncValue v;
     if (!counter || !XSyncQueryCounter(d, counter, &v)) return 0;
-    gint64 idle = (gint64(XSyncValueHigh32(v)) << 32 | XSyncValueLow32(v)) / 1000;
-    return int(std::min(idle, (g_get_monotonic_time() - A.lit) / G_USEC_PER_SEC));
+    gint64 idle = (gint64(XSyncValueHigh32(v)) << 32 | XSyncValueLow32(v));
+    return std::min(idle, (g_get_monotonic_time() - A.lit) / 1000);
 }
+
+static int idle_seconds() { return int(idle_ms() / 1000); }
 
 // Programs that show a video ask that the screen stays on (org.freedesktop.ScreenSaver, as on other desktops). The wish ends
 // when they take it back, or end. It counts only while they can be seen: not for a locked screen, and not during a call.
@@ -2086,6 +2090,7 @@ static void build_shade() {
     A.lit = g_get_monotonic_time();
     run_screen("on");   // if an earlier one ended in the dark
     g_timeout_add_seconds(1, watch_idle, nullptr);
+    g_timeout_add(250, watch_browser, nullptr);
 }
 
 // ---------------------------------------------------------------- volume
@@ -2303,30 +2308,35 @@ static void fit_soon();
 
 // pivuan-long-press makes a finger a mouse, for programs that know only mice. A web browser knows fingers: one scrolls, two zoom.
 // While one is in front, long-press stands aside (packages/patches/long-press).
+static Window browser_in_front() {   // 0: another program, or nothing that can be touched now
+    if (A.dark || A.locked || !A.shown.empty()) return 0;
+    Display *d = gdk_x11_get_default_xdisplay();
+    Atom type;
+    int format;
+    unsigned long n = 0, rest;
+    unsigned char *data = nullptr;
+    Window w = 0;
+    bool browser = false;
+    gdk_x11_display_error_trap_push(gdk_display_get_default());   // the window may be gone already
+    if (XGetWindowProperty(d, DefaultRootWindow(d), gdk_x11_get_xatom_by_name("_NET_ACTIVE_WINDOW"), 0, 1, False, XA_WINDOW, &type,
+                           &format, &n, &rest, &data) == Success && data && n && (w = *reinterpret_cast<Window *>(data))) {
+        XClassHint c = {};
+        if (XGetClassHint(d, w, &c)) {
+            for (const char *name : {"brave", "chromium"})
+                if (c.res_class && !g_ascii_strncasecmp(c.res_class, name, strlen(name))) browser = true;
+            XFree(c.res_name);
+            XFree(c.res_class);
+        }
+    }
+    if (data) XFree(data);
+    gdk_x11_display_error_trap_pop_ignored(gdk_display_get_default());
+    return browser ? w : 0;
+}
+
 static void who_gets_fingers() {
     static int before = -1;
     static pid_t told = 0;
-    Display *d = gdk_x11_get_default_xdisplay();
-    bool browser = false;
-    if (!A.dark && !A.locked && A.shown.empty()) {
-        Atom type;
-        int format;
-        unsigned long n = 0, rest;
-        unsigned char *data = nullptr;
-        gdk_x11_display_error_trap_push(gdk_display_get_default());   // the window may be gone already
-        if (XGetWindowProperty(d, DefaultRootWindow(d), gdk_x11_get_xatom_by_name("_NET_ACTIVE_WINDOW"), 0, 1, False, XA_WINDOW, &type,
-                               &format, &n, &rest, &data) == Success && data && n && *reinterpret_cast<Window *>(data)) {
-            XClassHint c = {};
-            if (XGetClassHint(d, *reinterpret_cast<Window *>(data), &c)) {
-                for (const char *name : {"brave", "chromium"})
-                    if (c.res_class && !g_ascii_strncasecmp(c.res_class, name, strlen(name))) browser = true;
-                XFree(c.res_name);
-                XFree(c.res_class);
-            }
-        }
-        if (data) XFree(data);
-        gdk_x11_display_error_trap_pop_ignored(gdk_display_get_default());
-    }
+    bool browser = browser_in_front();
     string file = string(g_get_user_runtime_dir()) + "/pivuan-long-press-" + std::to_string(getuid()) + ".pid";
     char *text = nullptr;
     pid_t pid = g_file_get_contents(file.c_str(), &text, nullptr, nullptr) ? atoi(text) : 0;
@@ -2343,6 +2353,92 @@ static void who_gets_fingers() {
     kill(pid, browser ? SIGUSR1 : SIGUSR2);
     before = browser;
     told = pid;
+}
+
+// Full screen in a browser is nearly always a video, and those are wide: the whole screen turns, for as long as it lasts. Two buttons
+// at the edge, there for some seconds after a touch, turn it back and end the full screen: a page may have no button in reach.
+static struct { bool on = false, full = false, kept = false; gint64 since = 0, touched = 0; GtkWidget *keys = nullptr; } turn;
+
+static void set_turned(bool on) {
+    if (on == turn.on) return;
+    turn.on = on;
+    if (turn.keys) gtk_widget_hide(turn.keys);   // it comes again in its new place
+    run_screen(on ? "turned" : "upright");
+}
+
+static void press_key(KeySym k) {
+    Display *d = gdk_x11_get_default_xdisplay();
+    KeyCode c = XKeysymToKeycode(d, k);
+    XTestFakeKeyEvent(d, c, True, 0);
+    XTestFakeKeyEvent(d, c, False, 30);
+    XFlush(d);
+}
+
+static void show_turn_keys() {
+    if (!turn.keys) {
+        turn.keys = gtk_window_new(GTK_WINDOW_POPUP);
+        gtk_window_set_title(GTK_WINDOW(turn.keys), "Full screen");
+        GtkWidget *b = box(true, 0);
+        add(b, picture_button("object-rotate-right-symbolic", "Turn", [] { turn.kept = turn.on; set_turned(!turn.on); }, "over"));
+        add(b, picture_button("window-close-symbolic", "Leave full screen", [] { press_key(XK_Escape); }, "over"));
+        gtk_container_add(GTK_CONTAINER(turn.keys), b);
+        gtk_widget_show_all(b);
+    }
+    // JWM puts a window in full screen before all others, each time it changes.
+    if (gtk_widget_get_visible(turn.keys)) return gdk_window_raise(gtk_widget_get_window(turn.keys));
+    Display *d = gdk_x11_get_default_xdisplay();
+    int height, scale = gtk_widget_get_scale_factor(turn.keys);
+    gtk_widget_get_preferred_height(turn.keys, nullptr, &height);
+    gtk_window_move(GTK_WINDOW(turn.keys), 0, (DisplayHeight(d, DefaultScreen(d)) / scale - height) / 2);
+    gtk_widget_show(turn.keys);
+    gdk_window_raise(gtk_widget_get_window(turn.keys));
+}
+
+static gboolean watch_browser(gpointer) {
+    Window w = browser_in_front();
+    bool full = false, large = false;
+    XWindowAttributes a = {};
+    Display *d = gdk_x11_get_default_xdisplay();
+    Atom state = gdk_x11_get_xatom_by_name("_NET_WM_STATE"), wide = gdk_x11_get_xatom_by_name("_NET_WM_STATE_MAXIMIZED_HORZ"),
+         high = gdk_x11_get_xatom_by_name("_NET_WM_STATE_MAXIMIZED_VERT");
+    if (w) {
+        Atom type;
+        int format;
+        unsigned long n = 0, rest;
+        unsigned char *data = nullptr;
+        gdk_x11_display_error_trap_push(gdk_display_get_default());
+        if (XGetWindowProperty(d, w, state, 0, 32, False, XA_ATOM, &type, &format, &n, &rest, &data) == Success && data)
+            for (unsigned long i = 0; i < n; i++) {
+                Atom one = reinterpret_cast<Atom *>(data)[i];
+                if (one == gdk_x11_get_xatom_by_name("_NET_WM_STATE_FULLSCREEN")) full = true;
+                if (one == wide) large = true;
+            }
+        if (data) XFree(data);
+        if (!XGetWindowAttributes(d, w, &a)) a.width = 0;
+        gdk_x11_display_error_trap_pop_ignored(gdk_display_get_default());
+    }
+    gint64 now = g_get_monotonic_time() / 1000;
+    if (full != turn.full) turn.full = full, turn.kept = false, turn.since = turn.touched = now;
+    if (full) {
+        if (now - turn.since >= 300) set_turned(!turn.kept);
+        if (idle_ms() < 400) turn.touched = now;
+        if (now - turn.touched < 4000) show_turn_keys();
+        else if (turn.keys) gtk_widget_hide(turn.keys);
+        return G_SOURCE_CONTINUE;
+    }
+    set_turned(false);
+    if (turn.keys) gtk_widget_hide(turn.keys);
+    // Back from full screen, a browser takes its own smallest size, and that is wider than a phone.
+    if (w && !large && now - turn.since >= 300 && a.width > DisplayWidth(d, DefaultScreen(d))) {
+        XEvent e = {};
+        e.xclient.type = ClientMessage;
+        e.xclient.window = w, e.xclient.message_type = state, e.xclient.format = 32;
+        e.xclient.data.l[0] = 1, e.xclient.data.l[1] = long(wide), e.xclient.data.l[2] = long(high), e.xclient.data.l[3] = 2;
+        XSendEvent(d, DefaultRootWindow(d), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
+        XFlush(d);
+        turn.since = now + 700;   // time to do it
+    }
+    return G_SOURCE_CONTINUE;
 }
 
 static gboolean fit_keyboard(gpointer) {
@@ -2425,6 +2521,7 @@ static void dress() {
         "switch slider, scale slider { background: #f6f8f9; border: 1px solid #9fb0b9; box-shadow: none; }"
         "switch, scale trough { background: @rail; border: none; } switch:checked, scale highlight { background: #3a86c8; border: none; }"
         ".shade, .shade box { background: black; color: white; } .clock { font-size: 56pt; }"
+        "button.over { background: #14191c; color: white; border-radius: 0; min-width: 130px; min-height: 130px; } button.over:active { background: #3a7ca5; }"
         "button.loud { font-size: 12pt; padding: 24px 50px; border-radius: 40px; } button.loud.on { background: #3a7ca5; color: white; }"
         ".in, .out { padding: 18px 22px; border-radius: 26px; background: @card; color: @ink; } .out { background: @mine; }";
     GError *e = nullptr;

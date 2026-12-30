@@ -4,7 +4,7 @@
 // what it sees has changed. The camera, its light and the microphone are off whenever this window cannot be seen. A call ends a
 // recording: the phone program has the microphone first (/usr/lib/old-phone/programs-sound).
 //
-// The sensors sit sideways in the phone, the front one the other way round. Photos are turned before they are saved; videos carry a
+// Both sensors sit sideways in the phone, with their top to the right. Photos are turned before they are saved; videos carry a
 // note that they are to be shown turned. The front camera's picture is shown as in a mirror, but saved as others see it.
 #include <algorithm>
 #include <atomic>
@@ -229,10 +229,13 @@ static struct Lens {
     }
 } lens;
 
-// Focus by contrast: the lens steps through its range and the sharpest place wins, then the same in small steps around it.
+// Focus by contrast: the lens steps through its range and the sharpest place wins, then the same in small steps around it. That takes
+// two seconds and shows, so it is only for the start and for a tap. By itself it focuses when the picture has lost its fine lines, and
+// then climbs in small steps from where the lens is.
 // It runs in the thread that brings the pictures. The lens moves on every third picture, while earlier ones are still on
 // their way: which position a picture was taken at follows from its time.
-static const int FAR = 0, NEAR = 1023, COARSE = 64, FINE = 16;
+// Measured on the G51: a room is sharp from 500 to 580, and below 400 nothing is.
+static const int FAR = 320, NEAR = 1023, USUAL = 512, COARSE = 64, FINE = 16, CLIMB = 32;
 static const gint64 SETTLE = 24000, FRAME = 33333;   // microseconds: the lens stands still; from the first light to the picture's time
 
 static struct Focus {
@@ -240,14 +243,19 @@ static struct Focus {
     bool wanted = false;
     double x = .5, y = .5;     // where, in the picture as it is shown
     // The rest belongs to the pictures' thread.
-    int step = 0;              // 0: not focusing
+    std::atomic<int> step{0};  // 0: not focusing; 1, 2: the whole range, then around the best; 3: climbing
     std::vector<int> plan;
     size_t next = 0;
     std::vector<std::pair<gint64, int>> moves;
     std::map<int, double> sharp;
     int frames = 0, wait = 0, quiet = 0;   // pictures until the lens moves on; pictures waited for; pictures since it was focused
+    int home = -1;             // the last place that was found
+    double fine = 0;           // fine_lines() when it was focused
+    bool searched = false;     // the whole range, for this view
+    int blurred = 0;           // looks in a row that found it far from sharp
     std::vector<double> was, focused;   // what the picture looked like: the last time, and when it was focused
     std::atomic<bool> done{false}, good{false};
+    std::atomic<bool> gentle{false};   // a video: it waits longer before it focuses by itself
 } focus;
 
 static void ask_focus(double x, double y) {
@@ -260,8 +268,8 @@ static double sharpness(const GstVideoFrame &f, double x, double y) {
     int w = GST_VIDEO_FRAME_WIDTH(&f), h = GST_VIDEO_FRAME_HEIGHT(&f), stride = GST_VIDEO_FRAME_PLANE_STRIDE(&f, 0);
     const guint8 *data = static_cast<const guint8 *>(GST_VIDEO_FRAME_PLANE_DATA(&f, 0));
     int ww = w / 5, hh = h / 5;
-    // The picture is shown turned to the right by a quarter: its left is the sensor's bottom.
-    int x0 = std::clamp(int(y * w) - ww / 2, 0, w - ww), y0 = std::clamp(int((1 - x) * h) - hh / 2, 0, h - hh);
+    // The picture is shown turned to the left by a quarter: its left is the sensor's top, its top the sensor's right.
+    int x0 = std::clamp(int((1 - y) * w) - ww / 2, 0, w - ww), y0 = std::clamp(int(x * h) - hh / 2, 0, h - hh);
     guint64 change = 0, light = 0, n = 0;
     for (int j = y0; j < y0 + hh; j += 2) {
         const guint8 *p = data + size_t(j) * stride + size_t(x0) * 4 + 1;   // green
@@ -298,12 +306,41 @@ static double differ(const std::vector<double> &a, const std::vector<double> &b)
     return d / double(a.size());
 }
 
+// How much of the detail is fine: changes from one pixel to the next against changes over eight. It falls when the picture blurs,
+// and depends little on what is in the picture.
+static double fine_lines(const GstVideoFrame &f) {
+    int w = GST_VIDEO_FRAME_WIDTH(&f), h = GST_VIDEO_FRAME_HEIGHT(&f), stride = GST_VIDEO_FRAME_PLANE_STRIDE(&f, 0);
+    const guint8 *data = static_cast<const guint8 *>(GST_VIDEO_FRAME_PLANE_DATA(&f, 0));
+    double fine = 0, wide = 0;
+    for (int j = h / 4; j < h * 3 / 4; j += 6) {
+        const guint8 *p = data + size_t(j) * stride + size_t(w / 4) * 4 + 1;
+        int last = -1;
+        for (int i = 0; i + 8 <= w / 2; i += 8, p += 32) {
+            int sum = 0;
+            for (int k = 0; k < 8; k++) sum += p[k * 4];
+            for (int k = 0; k < 6; k += 2) { int d = p[k * 4] + p[k * 4 + 4] - p[k * 4 + 8] - p[k * 4 + 12]; fine += d * d; }
+            if (last >= 0) wide += double(sum - last) * (sum - last) / 16;
+            last = sum;
+        }
+    }
+    return fine / (wide + 1);
+}
+
+static void begin_climb() {
+    focus.step = 3, focus.next = 0, focus.frames = 0, focus.wait = 0;
+    focus.sharp.clear();
+    focus.moves = {{0, lens.at}};   // it stands there already
+    focus.plan = {lens.at, lens.at + CLIMB <= NEAR ? lens.at + CLIMB : lens.at - CLIMB};
+}
+
 static void begin_step(int step, int from, int to, int by) {
     focus.step = step, focus.next = 0, focus.frames = 0, focus.wait = 0;
     focus.plan.clear();
     if (step == 1) focus.sharp.clear(), focus.moves.clear();
     for (int p = std::max(from, FAR); p <= std::min(to, NEAR); p += by) focus.plan.push_back(p);
 }
+
+static void begin_middle() { std::lock_guard<std::mutex> hold(focus.lock); focus.x = focus.y = .5; }
 
 static void focus_frame(const GstVideoFrame &f, gint64 time) {
     double x, y;
@@ -316,16 +353,34 @@ static void focus_frame(const GstVideoFrame &f, gint64 time) {
     if (lens.fd < 0) return;
     if (wanted) begin_step(1, FAR, NEAR, COARSE);
     if (!focus.step) {
-        // By itself: once what it sees has changed, and stands still again.
+        // By itself: when the picture stands still, and is less sharp than it was, or quite another one.
         if (++focus.quiet % 5) return;
         auto now = look(f);
-        bool still = differ(now, focus.was) < .04;
+        double fine = fine_lines(f);
+        const auto before = focus.was;
+        bool still = differ(now, before) < .05;
         focus.was = now;
         focus.wait = still ? focus.wait + 1 : 0;
-        if (focus.wait == 2 && differ(now, focus.focused) > .12) {
-            { std::lock_guard<std::mutex> hold(focus.lock); focus.x = focus.y = .5; }
-            begin_step(1, FAR, NEAR, COARSE);
+        if (focus.focused.empty()) {   // the start
+            if (focus.wait == 2) { begin_middle(); begin_step(1, FAR, NEAR, COARSE); }
+            return;
         }
+        if (focus.quiet == 10) focus.focused = now;
+        if (focus.quiet >= 10 && differ(now, focus.focused) < .3) focus.fine = std::max(focus.fine, fine);
+        double change = differ(now, focus.focused), left = fine / (focus.fine + 1e-9);
+        focus.blurred = left < .4 ? focus.blurred + 1 : 0;
+        if (g_getenv("CAMERA_DEBUG")) g_message("focus: moved %.3f, change %.2f, fine %.3f, %.2f of what it was", differ(now, before), change, fine, left);
+        if (focus.quiet < (focus.gentle ? 60 : 30)) return;
+        if (focus.gentle && focus.blurred >= 20 && focus.quiet >= 150) { /* moving all the time, and nothing sharp for three seconds */ }
+        else {
+            if (focus.wait < 3) return;
+            if (left > .9) { if (change > .3) focus.focused = now, focus.searched = false; return; }   // as sharp as before
+            if (left > (change > .3 ? .75 : .55)) return;
+        }
+        focus.blurred = 0;
+        if (change > .3) focus.searched = false;
+        begin_middle();
+        begin_climb();
         return;
     }
     // Where was the lens for this picture? Only if it stood still all the while.
@@ -354,16 +409,32 @@ static void focus_frame(const GstVideoFrame &f, gint64 time) {
     if (focus.sharp.empty()) { focus.step = 0; return; }
     auto best = std::max_element(focus.sharp.begin(), focus.sharp.end(), [](auto &a, auto &b) { return a.second < b.second; });
     auto worst = std::min_element(focus.sharp.begin(), focus.sharp.end(), [](auto &a, auto &b) { return a.second < b.second; });
-    bool good = best->second > worst->second * 1.2;
+    bool good = best->second > worst->second * (focus.step == 3 ? 1.05 : 1.2);
     if (g_getenv("CAMERA_DEBUG")) {
         string s;
         for (auto &p : focus.sharp) s += " " + std::to_string(p.first) + ":" + std::to_string(p.second);
-        g_message("focus step %d:%s -> %d", focus.step, s.c_str(), good ? best->first : -1);
+        g_message("focus step %d:%s -> %d", int(focus.step), s.c_str(), good ? best->first : -1);
     }
     if (good && focus.step == 1) return begin_step(2, best->first - COARSE + FINE, best->first + COARSE - FINE, FINE);
-    lens.set(good ? best->first : FAR);   // nothing to hold on to, such as a white wall: far
+    int place = best->first;
+    if (focus.step == 3) {
+        // On, in the direction in which it gets sharper, until it gets less sharp again.
+        int next = best == focus.sharp.begin() ? place - CLIMB : best == std::prev(focus.sharp.end()) ? place + CLIMB : -1;
+        if (good && next >= FAR && next <= NEAR && focus.sharp.size() < 12) { focus.plan.push_back(next), focus.wait = 0; return; }
+        if (!good) {
+            place = focus.plan[0];
+            // Far from sharp, every step looks the same. Then the whole range, once for each view.
+            if (!focus.searched) { focus.searched = true; return begin_step(1, FAR, NEAR, COARSE); }
+        } else if (best != focus.sharp.begin() && best != std::prev(focus.sharp.end())) {   // the top lies between the steps
+            double a = std::prev(best)->second, b = best->second, c = std::next(best)->second;
+            place += int(CLIMB * std::clamp((a - c) / (2 * (a - 2 * b + c) - 1e-9), -.5, .5));
+        }
+    } else if (!good) place = USUAL;   // nothing to hold on to, such as a white wall
+    lens.set(place);
+    focus.home = place;
     focus.step = 0, focus.wait = 0, focus.quiet = 0;
     focus.focused = focus.was = look(f);
+    focus.fine = 0;   // measured again once the lens stands still
     focus.good = good, focus.done = true;
 }
 
@@ -483,7 +554,7 @@ static string exif() {
     return part + body;
 }
 
-struct Still { std::vector<dim::Bytes> frames; int width, height; bool calm, front; string file; GdkPixbuf *small = nullptr; string wrong; };
+struct Still { std::vector<dim::Bytes> frames; int width, height; bool calm; string file; GdkPixbuf *small = nullptr; string wrong; };
 
 static void set_last(GdkPixbuf *small, const string &file) {
     if (!A.window) return;
@@ -528,14 +599,14 @@ static void save_photo(Still *s) {   // in a thread of its own
     if (!s->frames.empty()) dim::merge(picture, s->frames, w, h);
     s->frames.clear(), s->frames.shrink_to_fit();
     if (s->calm) dim::calm_colours(picture, w, h);
-    // A quarter turn, to the right or (front) to the left, in blocks that fit the processor's cache.
-    const gssize across = s->front ? -gssize(h) * 3 : gssize(h) * 3;
+    // A quarter turn to the left, in blocks that fit the processor's cache.
+    const gssize across = -gssize(h) * 3;
     std::vector<guint8> rgb(size_t(w) * h * 3);
     dim::share((h + 31) / 32, [&](int from, int to) {
         for (int y0 = from * 32; y0 < to * 32; y0 += 32) for (int x0 = 0; x0 < w; x0 += 32)
             for (int y = y0; y < std::min(y0 + 32, h); y++) {
                 const guint8 *p = &picture[(size_t(y) * w + x0) * 4];
-                guint8 *o = &rgb[s->front ? (size_t(w - 1 - x0) * h + size_t(y)) * 3 : (size_t(x0) * h + size_t(h - 1 - y)) * 3];
+                guint8 *o = &rgb[(size_t(w - 1 - x0) * h + size_t(y)) * 3];
                 for (int x = x0; x < std::min(x0 + 32, w); x++, p += 4, o += across) o[0] = p[0], o[1] = p[1], o[2] = p[2];
             }
     });
@@ -589,7 +660,7 @@ static GstFlowReturn on_still(GstAppSink *sink, gpointer) {
             if (++shot.frames >= 45 || (shot.frames >= 8 && shot.steady >= 3)) {
                 int gain = sensor_gain();
                 shot.wanted = gain >= 8 * 32 ? 4 : 1;
-                shot.still = new Still{{}, w, h, gain >= 3 * 32, A.front, shot.file, nullptr, ""};
+                shot.still = new Still{{}, w, h, gain >= 3 * 32, shot.file, nullptr, ""};
                 if (g_getenv("CAMERA_DEBUG")) g_message("photo after %d pictures, brightness %.1f, gain %.1f", shot.frames, sum, gain / 32.);
             }
         }
@@ -673,7 +744,8 @@ static void stop(bool keep_lens) {
     // In a call the microphone is the call's: hands off.
     if (sound && !calling()) sound_route("record-end");
     if (sound && A.window) gtk_style_context_remove_class(gtk_widget_get_style_context(A.take), "running");
-    focus.step = 0, focus.done = false;
+    if (focus.step && focus.home >= 0) lens.set(focus.home);   // not where the search happens to be
+    focus.step = 0, focus.quiet = 0, focus.done = false;
     A.what = NOTHING;
     if (!keep_lens) light(false), lens.off();
 }
@@ -702,6 +774,7 @@ static bool start(const string &text, What what) {
     A.bus = gst_bus_add_watch(bus, on_bus, nullptr);
     gst_object_unref(bus);
     A.what = what;
+    focus.gentle = what == RECORDING;
     if (A.front) lens.off();   // the front one has no motor
     else lens.on();
     gst_element_set_state(A.pipe, GST_STATE_PLAYING);
@@ -724,8 +797,8 @@ static string source(What what) {
 
 static string screen() {
     const char *other = g_getenv("CAMERA_SCREEN");
-    // Front: a quarter turn to the left, then as in a mirror. Both together are a flip over one diagonal.
-    return string(" ! ") + (other ? other : "glimagesink name=screen sync=false rotate-method=") + (other ? "" : A.front ? "upper-right-diagonal" : "clockwise");
+    // A quarter turn to the left; the front one then as in a mirror, which together is a flip over one diagonal.
+    return string(" ! ") + (other ? other : "glimagesink name=screen sync=false rotate-method=") + (other ? "" : A.front ? "upper-right-diagonal" : "counterclockwise");
 }
 
 static void show_preview() {
@@ -736,6 +809,14 @@ static void show_preview() {
 }
 
 static void take_photo() {
+    // While it is focusing, the photo waits for the end of that.
+    static int waits;
+    if (focus.step && lens.fd >= 0 && waits < 25) {
+        if (!waits++) say("Focusing...", 2);
+        g_timeout_add(100, [](gpointer) -> gboolean { if (A.what == PREVIEW && A.mode == PHOTO) take_photo(); else waits = 0; return G_SOURCE_REMOVE; }, nullptr);
+        return;
+    }
+    waits = 0;
     string file = new_name(PHOTO);
     if (free_space(file) < KEEP_FREE) return say("The card is full", 6);
     if (A.saving >= 2) return say("One moment, saving", 2);   // up to 250 MB of memory each
@@ -765,7 +846,7 @@ static void start_recording() {
         " t. ! queue max-size-buffers=2 leaky=downstream" + screen() +
         " t. ! queue max-size-buffers=3 ! tonv12 ! queue max-size-buffers=6"
         " ! x264enc speed-preset=ultrafast threads=4 bframes=0 b-adapt=false rc-lookahead=0 bitrate=14000 key-int-max=30 ! video/x-h264,profile=baseline,stream-format=avc"
-        " ! taginject tags=\"image-orientation=(string)rotate-" + (A.front ? "270" : "90") + "\" ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0"
+        " ! taginject tags=\"image-orientation=(string)rotate-270\" ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0"
         " ! mp4mux name=file fragment-duration=1000 fragment-mode=first-moov-then-finalise ! filesink location=\"" + place + "\" " +
         (mic ? mic : "alsasrc device=hw:" + string(CARD) + ",1 provide-clock=false buffer-time=400000 latency-time=20000") +
         " ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0 ! audioconvert ! audioresample ! audio/x-raw,format=F32LE,rate=48000,channels=1"
