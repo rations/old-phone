@@ -5,6 +5,7 @@
 #   q6voiced         keeps the call sound path open during a call
 #   jwm              Devuan's, with the fix in packages/patches/jwm for taps on the panel and for the clock
 #   jgmenu           Devuan's, with the fix in packages/patches/jgmenu for taps outside an open sub-menu
+#   long-press       Pivuan's, with the patch in packages/patches/long-press: it stands aside for the web browser
 #   phone            our phone program (phone/phone.cpp): calls, texts, contacts, signal icon
 #   player           Pivuan Player (apps/pivuan-player): music and videos
 #   modemmanager     Debian's, with the fixes in packages/patches/modemmanager
@@ -20,7 +21,7 @@ arm() { "$root/tools/in-arm64.sh" "$@"; }
 inside() {
     arm sh -ec 'mount --rbind /dev "$0/dev"; mount -t proc proc "$0/proc"; exec chroot "$0" sh -ec "$1"' "$chroot" "$1"
 }
-want=("$@"); ((${#want[@]})) || want=(rmtfs 81voltd q6voiced phone player jwm jgmenu modemmanager)
+want=("$@"); ((${#want[@]})) || want=(rmtfs 81voltd q6voiced phone player jwm jgmenu long-press modemmanager)
 mkdir -p "$out" "$root/out/apt-cache"
 
 if [[ ! -e $chroot/.ready ]]; then
@@ -65,6 +66,12 @@ for p in "${want[@]}"; do
         name=pivuan-player version=1.0 depends='mpv, python3-gi, gir1.2-gtk-3.0, pulseaudio-utils'
         text='Music and videos on a phone, with buttons for a finger'
         build='install -D -m 755 pivuan-player pkg/usr/bin/pivuan-player && install -D -m 644 pivuan-player.desktop pkg/usr/share/applications/pivuan-player.desktop' ;;
+    long-press)
+        cp -r "$src/pivuan/long-press/." "$w/"
+        for f in "$root"/packages/patches/long-press/*.patch; do patch -d "$w" -p1 --batch --fuzz=0 <"$f"; done
+        inside 'cd /build/long-press && make deb DEB_REVISION=1+oldphone1' >"$out/$p.log" 2>&1 || { tail -30 "$out/$p.log"; exit 1; }
+        cp "$w"/build/pivuan-long-press_*.deb "$out/"
+        continue ;;
     jwm)
         tar -C "$w" --strip-components=1 -xf "$src/jwm_2.4.6.orig.tar.gz"
         tar -C "$w" -xf "$src/jwm_2.4.6-2.debian.tar.xz"

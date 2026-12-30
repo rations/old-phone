@@ -125,6 +125,8 @@
         </Include>
         <Exclude>
             <Filename>phone-app.desktop</Filename>
+            <Filename>brave-origin.desktop</Filename>
+            <Filename>com.brave.Origin.desktop</Filename>
         </Exclude>
     </Menu>
 

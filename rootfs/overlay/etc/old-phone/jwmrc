@@ -36,6 +36,8 @@
     <StartupCommand>XDG_CONFIG_HOME=/etc/old-phone/no-tips cbatticon --icon-type standard --hide-notification --update-interval 10 --command-left-click 'env -u XDG_CONFIG_HOME lxterminal -t Status -e "watch -t -n 5 phone-status"'</StartupCommand>
     <!-- A little later: the first icon in the panel is the one beside the clock, and that is the battery. -->
     <StartupCommand>sleep 1.5; exec /usr/lib/old-phone/keep-phone</StartupCommand>
+    <!-- The web browser as large as the screen -->
+    <Group><Class>Brave-origin</Class><Option>maximized</Option></Group>
     <Desktops width="1" height="1">
         <!-- The Pivuan logo in the top third, for a screen of 1080 x 2460 -->
         <Background type="image">/usr/share/old-phone/background.png</Background>

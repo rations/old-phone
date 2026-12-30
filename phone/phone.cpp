@@ -6,6 +6,7 @@
 #include <gtk/gtkdebug.h>
 #include <gdk/gdkx.h>
 #include <glib-unix.h>
+#include <X11/Xatom.h>
 #include <X11/XKBlib.h>
 #include <X11/Xutil.h>
 #include <X11/XF86keysym.h>
@@ -174,7 +175,7 @@ static struct {
 
 static gboolean poll(gpointer);
 static void set_modes(bool with_5g), set_switch(GtkWidget *w, bool on), show_data(), show_badges(), looked(), open_page(const string &);
-static void set_dark(bool dark), show_recent(), show_threads(), show_lines(), show_people(), show_status(), show_call(), draw_icon(), draw_wifi();
+static void set_dark(bool dark), show_recent(), show_threads(), show_lines(), show_people(), show_status(), show_call(), draw_icon(), draw_wifi(), who_gets_fingers();
 
 static void say(const string &text) {   // for some seconds, over the page
     static guint timer;
@@ -1976,6 +1977,7 @@ static void answer_wishes() {
 
 // Once a second: the screen goes dark by itself.
 static gboolean watch_idle(gpointer) {
+    who_gets_fingers();
     if (A.dark) return G_SOURCE_CONTINUE;
     int limit = A.dark_after;
     auto it = A.calls.find(A.shown);
@@ -2057,6 +2059,7 @@ static void build_shade() {
         gtk_widget_queue_draw(w);
         if (open) {
             A.locked = false;
+            who_gets_fingers();
             set_dark(false);
             looked();
         }
@@ -2298,6 +2301,50 @@ static int keyboard_top() {   // in pixels from the top of the screen; -1: not s
 
 static void fit_soon();
 
+// pivuan-long-press makes a finger a mouse, for programs that know only mice. A web browser knows fingers: one scrolls, two zoom.
+// While one is in front, long-press stands aside (packages/patches/long-press).
+static void who_gets_fingers() {
+    static int before = -1;
+    static pid_t told = 0;
+    Display *d = gdk_x11_get_default_xdisplay();
+    bool browser = false;
+    if (!A.dark && !A.locked && A.shown.empty()) {
+        Atom type;
+        int format;
+        unsigned long n = 0, rest;
+        unsigned char *data = nullptr;
+        gdk_x11_display_error_trap_push(gdk_display_get_default());   // the window may be gone already
+        if (XGetWindowProperty(d, DefaultRootWindow(d), gdk_x11_get_xatom_by_name("_NET_ACTIVE_WINDOW"), 0, 1, False, XA_WINDOW, &type,
+                               &format, &n, &rest, &data) == Success && data && n && *reinterpret_cast<Window *>(data)) {
+            XClassHint c = {};
+            if (XGetClassHint(d, *reinterpret_cast<Window *>(data), &c)) {
+                for (const char *name : {"brave", "chromium"})
+                    if (c.res_class && !g_ascii_strncasecmp(c.res_class, name, strlen(name))) browser = true;
+                XFree(c.res_name);
+                XFree(c.res_class);
+            }
+        }
+        if (data) XFree(data);
+        gdk_x11_display_error_trap_pop_ignored(gdk_display_get_default());
+    }
+    string file = string(g_get_user_runtime_dir()) + "/pivuan-long-press-" + std::to_string(getuid()) + ".pid";
+    char *text = nullptr;
+    pid_t pid = g_file_get_contents(file.c_str(), &text, nullptr, nullptr) ? atoi(text) : 0;
+    g_free(text);
+    if (pid <= 1 || (browser == before && pid == told)) return;
+    // Only one that knows the signals: any other would end.
+    char *state = nullptr;
+    bool knows = false;
+    if (g_file_get_contents(("/proc/" + std::to_string(pid) + "/status").c_str(), &state, nullptr, nullptr))
+        if (const char *caught = strstr(state, "Name:\tpivuan-long-pre\n") ? strstr(state, "SigCgt:") : nullptr)
+            knows = g_ascii_strtoull(caught + 7, nullptr, 16) >> (SIGUSR1 - 1) & 1;
+    g_free(state);
+    if (!knows) return;
+    kill(pid, browser ? SIGUSR1 : SIGUSR2);
+    before = browser;
+    told = pid;
+}
+
 static gboolean fit_keyboard(gpointer) {
     A.fit = 0;
     GdkWindow *w = gtk_widget_get_window(A.window);
@@ -2506,10 +2553,11 @@ static void build(GApplication *) {
     g_signal_connect(A.icon, "activate", G_CALLBACK(+[](GtkStatusIcon *, gpointer) { show_window(); }), nullptr);
 
     GdkWindow *root = gdk_get_default_root_window();
-    gdk_window_set_events(root, GdkEventMask(gdk_window_get_events(root) | GDK_SUBSTRUCTURE_MASK));
+    gdk_window_set_events(root, GdkEventMask(gdk_window_get_events(root) | GDK_SUBSTRUCTURE_MASK | GDK_PROPERTY_CHANGE_MASK));
     gdk_window_add_filter(nullptr, [](GdkXEvent *x, GdkEvent *, gpointer) -> GdkFilterReturn {
         int t = static_cast<XEvent *>(x)->type;
         if (t == MapNotify || t == UnmapNotify || t == ConfigureNotify) fit_soon();
+        if (t == PropertyNotify && static_cast<XEvent *>(x)->xproperty.atom == gdk_x11_get_xatom_by_name("_NET_ACTIVE_WINDOW")) who_gets_fingers();
         return GDK_FILTER_CONTINUE;
     }, nullptr);
 

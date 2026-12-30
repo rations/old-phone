@@ -68,6 +68,9 @@ libasound2-plugins
 mpv
 python3-gi
 gir1.2-gtk-3.0
+# the web browser, from its makers' own repository, which also brings its updates
+brave-origin
+curl
 # The splash (plymouth, pivuan-plymouth-theme) is in build-rootfs.sh.
 fonts-dejavu-core
 

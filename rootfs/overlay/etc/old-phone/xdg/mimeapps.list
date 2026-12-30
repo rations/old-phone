@@ -28,3 +28,7 @@ video/webm=pivuan-player.desktop
 video/x-matroska=pivuan-player.desktop
 video/x-ms-wmv=pivuan-player.desktop
 video/x-msvideo=pivuan-player.desktop
+application/xhtml+xml=brave-origin.desktop
+text/html=brave-origin.desktop
+x-scheme-handler/http=brave-origin.desktop
+x-scheme-handler/https=brave-origin.desktop

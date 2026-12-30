@@ -20,6 +20,12 @@ devuan_keys=/usr/share/keyrings/devuan-archive-keyring.gpg
 pivuan_keys=$here/keys/pivuan-archive-keyring.gpg
 pivuan_fingerprint=34EA4F115D83793B6C8031554769929F204B18CD
 
+# The key of the web browser's repository, as https://dl.brave.com/install.sh fetches it
+brave_keys=$here/keys/brave-browser-archive-keyring.gpg
+[[ $(gpg --batch --show-keys --with-colons "$brave_keys" 2>/dev/null | sed -n 's/^fpr:*\([0-9A-F]*\):/\1/p' | sort | xargs) == \
+    '47D32A74E9A9E013A4B4926C68D513D36A73CD96 B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0 DBF1A116C220B8C7164F98230686B78420038257' ]] ||
+    { echo 'The Brave keys are not the expected ones.' >&2; exit 1; }
+
 gpg --batch --show-keys --with-colons "$pivuan_keys" 2>/dev/null | grep -q "^fpr:*$pivuan_fingerprint:" ||
     { echo 'The Pivuan key is not the expected one.' >&2; exit 1; }
 
@@ -39,7 +45,7 @@ cp -a "$here/overlay" "$work/in/"
 cp "$pivuan_keys" "$work/in/keys/"
 cp "$private/ssh/old-phone.pub" "$work/in/authorized_keys"
 mkdir "$work/in/debs"
-for p in old-phone-rmtfs 81voltd q6voiced old-phone-app pivuan-player jwm jgmenu modemmanager libmm-glib0; do
+for p in old-phone-rmtfs 81voltd q6voiced old-phone-app pivuan-player pivuan-long-press jwm jgmenu modemmanager libmm-glib0; do
     d=("$root/out/packages/${p}"_*.deb)
     [[ ${#d[@]} = 1 && -s ${d[0]} ]] || { echo "There must be one package $p in out/packages (packages/build.sh)." >&2; exit 1; }
     cp "${d[0]}" "$work/in/debs/"
@@ -77,6 +83,9 @@ sed -i -E 's/^([2-6]:23:respawn:.*getty.*)$/#\1/' /etc/inittab
 sed -i -E 's/^(1:2345:respawn:.*getty) (.*)$/\1 --autologin phone \2/' /etc/inittab
 grep -q '^1:.*--autologin phone' /etc/inittab
 echo 'GS0:2345:respawn:/sbin/getty -L ttyGS0 115200 vt100' >>/etc/inittab
+# Brave starts through Pivuan's launcher, so that the keyboard comes up in web pages. Its updates go to the .distrib file.
+dpkg-divert --quiet --add --rename --divert /usr/bin/brave-origin-stable.distrib /usr/bin/brave-origin-stable
+install -m 755 /usr/lib/old-phone/pivuan-brave /usr/bin/brave-origin-stable
 # This file makes every ALSA program ask PulseAudio first, the bell and the call's mixer too: they must not wait for it.
 dpkg-divert --quiet --add --rename --divert /etc/alsa/99-pulse.conf.off /etc/alsa/conf.d/99-pulse.conf
 # For usr/share/glib-2.0/schemas/90_old-phone.gschema.override
@@ -102,7 +111,7 @@ S
     --aptopt='APT::Install-Recommends "false"' \
     --setup-hook='mkdir -p "$1/etc/apt/preferences.d" "$1/usr/share/keyrings" "$1/run/old-phone-in"' \
     --setup-hook="cp '$work/in/overlay/etc/apt/preferences.d/old-phone' \"\$1/etc/apt/preferences.d/\"" \
-    --setup-hook="cp '$pivuan_keys' \"\$1/usr/share/keyrings/\"" \
+    --setup-hook="cp '$pivuan_keys' '$brave_keys' \"\$1/usr/share/keyrings/\"" \
     `# The splash takes the place of bootlogd, which is in the base set and which plymouth cannot be with.` \
     --customize-hook='APT_CONFIG="$MMDEBSTRAP_APT_CONFIG" apt-get --yes install plymouth plymouth-label pivuan-plymouth-theme bootlogd-' \
     --customize-hook="cp -R '$work/in/.' \"\$1/run/old-phone-in/\"" \
@@ -118,7 +127,8 @@ S
     "deb $mirror excalibur main contrib non-free non-free-firmware" \
     "deb $mirror excalibur-security main contrib non-free non-free-firmware" \
     "deb $mirror excalibur-updates main contrib non-free non-free-firmware" \
-    "deb [signed-by=$pivuan_keys] https://rations.github.io/pivuan excalibur main"
+    "deb [signed-by=$pivuan_keys] https://rations.github.io/pivuan excalibur main" \
+    "deb [signed-by=$brave_keys] https://brave-browser-apt-release.s3.brave.com stable main"
 
 status=$work/root/var/lib/dpkg/status
 awk '/^Package:/{p=$2} /^Status:/{s=$NF} /^Version:/{if (s == "installed") print p, $2}' "$status" |

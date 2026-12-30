@@ -5,6 +5,19 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: web browser (Brave Origin)
+Same kernel. `brave-origin` 1.101.68 for arm64, installed on the phone over Wi-Fi with `curl -fsS https://dl.brave.com/install.sh | FLAVOR=origin sh` (the script was read first). It adds Brave's signed apt
+repository, so updates come with the others. `rootfs/build-rootfs.sh` now does the same for new cards and checks the three keys. Checked on the phone with pretend touches.
+- **Works:** web pages in their phone layout, over the whole screen; one finger scrolls, with momentum; a tap in a text box brings the keyboard, typing works. "Web Browser" in the menu; links open in it.
+- **Fingers:** `pivuan-long-press` makes a finger a mouse, and with a mouse one finger would select text and two could not zoom. It now stands aside (`SIGUSR1`, `SIGUSR2`; `packages/patches/long-press`)
+  while Brave is in front, and `phone-app` tells it when. The panel, the menu and the keyboard work both ways.
+- Pivuan's launcher `pivuan-brave` takes the place of Brave's own (`dpkg-divert`), for the keyboard. Added there: scroll bars that take no width.
+- WebGL and pages are drawn by the graphics chip (ANGLE on FD619). A 1080p H.264 video at 30 frames/s in a page: 20 of 665 frames lost, processor 24 %, hottest sensor 45.6 degrees. Its sound goes through
+  PulseAudio, and Brave asks for the screen to stay on.
+- Not tried yet: two fingers to zoom, a real video site, microphone and camera in web pages (programs have no microphone through PulseAudio yet).
+- The owner did not hear the bell in the test below. Listened again with the phone's microphone: the bell sounds at the same strength alone, after music, and with the real button (-42 dB, 10 dB above the test tone).
+  The sound tests had set the loudspeaker back to 70 % from the owner's 97 %, about 7 dB less. To be confirmed by the owner.
+
 ## 2026-12-30: sound of several programs (PulseAudio), and Pivuan Player
 Same kernel. New: `pulseaudio`, `mpv`, `pivuan-player` 1.0 (`apps/pivuan-player`), `phone-app` 0.16. Checked on the phone with pretend touches, and by `tools/test-phone-app.py` and `tools/test-player.py`.
 - **PulseAudio plays the sound of programs; calls and the bell do not pass through it.** The sound driver takes one player at a time. So before it rings, and during a call, the phone program sends

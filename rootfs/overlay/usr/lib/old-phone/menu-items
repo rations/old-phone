@@ -4,8 +4,9 @@
 export JGMENU_NAME_FORMAT="${JGMENU_NAME_FORMAT:-%n}"
 programs=$(XDG_MENU_PREFIX=old-phone- JGMENU_NO_PEND=1 jgmenu_run lx 2>/dev/null)
 part() { printf '%s\n' "$programs" | awk -v part="$1" '/^[^,]*,\^tag\(/ { tags = 1 } (part == "top") == tags || !NF { next } { print }'; }
+echo 'Phone and texts,phone-app,phone'
+[ ! -e /usr/bin/brave-origin-stable ] || echo 'Web Browser,brave-origin-stable,web-browser'
 cat <<'M'
-Phone and texts,phone-app,phone
 Home,pcmanfm "$HOME",user-home
 Player,pivuan-player,applications-multimedia
 Terminal,lxterminal,utilities-terminal

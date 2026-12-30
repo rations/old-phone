@@ -11,6 +11,7 @@ Update a commit here whenever a copy is moved to a newer one.
 | `motog62-nixos` | git.slopcode.blog/claude/motog62-nixos | `fcf6d97b4e371da35725f17b96a9d8ba351e18fd` | none |
 | `linux-motorola-pnangn` | github.com/ckwastaken/linux-motorola-pnangn | `d54bc5033b76e4b2d49e860c05430849dff00af0` | yes |
 | `borneo-mainline` | github.com/jaydens-tasty-slop/borneo-mainline | `d76a9bda5593f0ced95c9e85afcdf97690542e9d` | none |
+| `pivuan` | github.com/rations/pivuan | `61bf03a0aca19d6cd29e13e1e91cfc1c523dd618` | yes |
 | `81voltd` | gitlab.postmarketos.org/modem/81voltd | `41925112e6075cc6bde66d7ea36b2074e6f605bd` | yes |
 | `q6voiced` | gitlab.postmarketos.org/postmarketOS/q6voiced | `21061751b80850e37de371d61a039cc2297999e0` | yes |
 | `imsd` | forgejo.catcrafts.net/Catcrafts/imsd | `c3b7d01d433b5aca7e50cc5468dc11cd5646c44c` | yes |
