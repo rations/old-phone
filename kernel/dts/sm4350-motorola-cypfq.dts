@@ -21,6 +21,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/thermal/thermal.h>
 #include "sm4350.dtsi"
 #include "pm6125.dtsi"
 #include "pm7250b.dtsi"
@@ -162,14 +163,42 @@
 	      <0x1 0x00000000 0x1 0x00000000>;
 };
 
-/* The graphics chip is not started yet. The display driver would wait for it, so it is off by name too. */
+/*
+ * The graphics chip (Adreno 619, chip id 0x06010900). Its addresses and speeds in sm4350.dtsi are those that this phone's
+ * bootloader hands over. The display driver waits for it. Its firmware comes from the card (tools/make-radio-files.sh).
+ */
 &gpu {
-	status = "disabled";
+	status = "okay";
 };
 
-&gpucc {
-	status = "disabled";
+/* At 90 degrees the graphics chip slows down. Without this link nothing happens before the emergency stop at 110. */
+&{/thermal-zones/gpuss0-thermal} {
+	cooling-maps {
+		map0 {
+			trip = <&gpuss0_alert0>;
+			cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
 };
+
+&{/thermal-zones/gpuss1-thermal} {
+	cooling-maps {
+		map0 {
+			trip = <&gpuss1_alert0>;
+			cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+/* The same for the processor: cores 0 to 5 share one clock, 6 and 7 the other. */
+&{/thermal-zones/cpu0-thermal} { cooling-maps { map0 { trip = <&cpu0_alert0>; cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
+&{/thermal-zones/cpu1-thermal} { cooling-maps { map0 { trip = <&cpu1_alert0>; cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
+&{/thermal-zones/cpu2-thermal} { cooling-maps { map0 { trip = <&cpu2_alert0>; cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
+&{/thermal-zones/cpu3-thermal} { cooling-maps { map0 { trip = <&cpu3_alert0>; cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
+&{/thermal-zones/cpu4-thermal} { cooling-maps { map0 { trip = <&cpu4_alert0>; cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
+&{/thermal-zones/cpu5-thermal} { cooling-maps { map0 { trip = <&cpu5_alert0>; cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
+&{/thermal-zones/cpu6-thermal} { cooling-maps { map0 { trip = <&cpu6_alert0>; cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
+&{/thermal-zones/cpu7-thermal} { cooling-maps { map0 { trip = <&cpu7_alert0>; cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>; }; }; };
 
 /* The screen. Until this driver has started, the bootloader's picture is used (the framebuffer above). */
 &mdss {

@@ -41,7 +41,7 @@ kernel, and write our own version of any script rather than publishing a copy.
 | Starting a system from microSD | `linux-motorola-pnangn/scripts/initramfs-init.sh` |
 | ModemManager fixes | `motog62-nixos/patches/modemmanager-*.patch` |
 | Sound profiles (UCM) | `motog62-nixos/ucm2/Motorola/rhodec` |
-| JWM, with our fix for taps | Devuan's source package `jwm` 2.4.6-2 and `packages/patches/jwm` |
+| JWM, with our fixes for taps and the clock | Devuan's source package `jwm` 2.4.6-2 and `packages/patches/jwm` |
 | jgmenu, with our fix for taps | Devuan's source package `jgmenu` 4.5.0-1 and `packages/patches/jgmenu` |
 | Our own Devuan, XLibre and keyboard packaging | [Pivuan](https://github.com/rations/pivuan) and its [build repository](https://github.com/rations/build) |
 

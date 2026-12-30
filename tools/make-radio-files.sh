@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Packs what the modem needs into private/radio-files.tar.gz, from the backup of this phone in private/backups:
-#   its firmware and that of the audio and compute processors (from modem_b), copies of its settings (modemst1, modemst2, fsg, fsc) and its SIM-lock files (persist)
+#   its firmware and that of the audio, compute and graphics processors (from modem_b and the vendor image), copies of its
+#   settings (modemst1, modemst2, fsg, fsc) and its SIM-lock files (persist)
 # Slot b is the one this phone runs from (docs/HARDWARE.md). It only reads the backups. The result holds the phone's IMEI and radio calibration: never publish it.
 set -euo pipefail
 export PATH=$PATH:/usr/sbin LC_ALL=C
@@ -22,6 +23,11 @@ cp "$i/bdwlan_cypfq_ipa.bin" "$work/t/lib/firmware/ath10k/WCN3990/hw1.0/board.bi
 # The speaker amplifier's settings, from the stock vendor image.
 debugfs -R "dump /firmware/aw882xx_pid_2113_acf.bin $fw/aw88261_acf.bin" "$root/private/firmware/vendor-files/vendor.img" 2>/dev/null
 [[ $(stat -c %s "$fw/aw88261_acf.bin") == 1036 ]] || { echo 'The amplifier settings are missing.' >&2; exit 1; }
+# The graphics chip's, from the vendor image, and the signed part that takes it out of its protected mode, from modem_b.
+gpu=$work/t/lib/firmware/qcom
+for f in a630_sqe.fw a619_gmu.bin; do debugfs -R "dump /firmware/$f $gpu/$f" "$root/private/firmware/vendor-files/vendor.img" 2>/dev/null; done
+[[ $(stat -c %s "$gpu/a630_sqe.fw") == 32456 && $(stat -c %s "$gpu/a619_gmu.bin") == 32768 ]] || { echo 'The graphics firmware is missing.' >&2; exit 1; }
+cp "$i"/a615_zap.{mdt,b00,b01,b02} "$gpu/"
 cp -r "$work/persist/mpss/." "$radio/mpss/"
 cp "$backup/sde.modemst1.img" "$radio/efs/modem_fs1"
 cp "$backup/sde.modemst2.img" "$radio/efs/modem_fs2"

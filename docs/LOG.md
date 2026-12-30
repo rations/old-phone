@@ -5,6 +5,26 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: graphics chip on: works
+Kernel: only `&gpu` switched on (its addresses and speeds in the G62 device tree are those of this phone's bootloader), then in two more builds the heat links below. Started from memory, three times.
+Firmware from this phone (`tools/make-radio-files.sh` packs it now). Before: `out/g51-devuan-before-gpu.img`.
+- **Works at the first start:** "DRI3 X acceleration enabled on FD619", OpenGL 4.6, Mesa 25.0.7 from Devuan. Nothing had to be set in XLibre. Menu, files, panel and splash draw as before.
+
+| | Processor draws | Graphics chip draws |
+|---|---|---|
+| Scrolling a long text over the whole screen | 52 frames/s, slowest 690 ms, processor 19 % | 58.5 frames/s, slowest 214 ms, processor 9 % |
+| OpenGL in a GTK window | 22 frames/s, processor 43 % | 30 frames/s, processor 4 % |
+
+- **Steady:** glmark2 "terrain" for 2 x 44 s at full load, 30 to 34 frames/s at 1080x2300, hottest sensor 44.8 degrees, battery 33.7. The screen switched off and on several times while it drew. No fault in the kernel's messages.
+- **Heat:** the limits at 90 and 95 degrees were linked to nothing, so nothing slowed down before the emergency stop at 110. Now the graphics chip and the processor cores slow down from 90.
+  Tested with pretended temperatures (`emul_temp`): 91 degrees 565 MHz, 96 degrees 430 MHz, cool again 650 MHz. The processor's two clocks step down at 91 as well.
+- Top speed is 650 MHz. The stock table goes up to 880 for some chips; which kind this one is would have to be read from its fuses first.
+- **Found: the chip was awake 30 % of the time with nothing moving.** JWM drew its clock three times a second, because it never stores the time drawn last. Fixed in our package
+  (`packages/patches/jwm`, `2.4.6-2+oldphone2`): 3 to 4 %. With the screen off: 0 %.
+- Call sound in a pretend call: `tools/test-call-mic.sh` passes.
+- **Open:** a real call with this kernel. TPG was not found after these starts (weak signal at this spot, as before).
+- The owner reports that Shut Down switched the phone off within a few seconds the day before (kernel `#24`).
+
 ## 2026-12-30: menu: back from a sub-menu, and taps beside it
 Reported by the owner: from a sub-menu such as Settings there was no way back, and taps on the rest of the menu did nothing. Both fixed and checked on the phone with pretend touches.
 - Every sub-menu had a line "Back", which jgmenu hides by default. Now `hide_back_items = 0`.

@@ -3,7 +3,7 @@
 #   old-phone-rmtfs  gives the modem its settings, from files, read-only (no other mode exists in this build)
 #   81voltd          lets the modem set up VoLTE through ModemManager
 #   q6voiced         keeps the call sound path open during a call
-#   jwm              Devuan's, with the fix in packages/patches/jwm for taps on the panel
+#   jwm              Devuan's, with the fix in packages/patches/jwm for taps on the panel and for the clock
 #   jgmenu           Devuan's, with the fix in packages/patches/jgmenu for taps outside an open sub-menu
 #   phone            our phone program (phone/phone.cpp): calls, texts, contacts, signal icon
 #   modemmanager     Debian's, with the fixes in packages/patches/modemmanager
@@ -63,12 +63,12 @@ for p in "${want[@]}"; do
         tar -C "$w" --strip-components=1 -xf "$src/jwm_2.4.6.orig.tar.gz"
         tar -C "$w" -xf "$src/jwm_2.4.6-2.debian.tar.xz"
         for f in "$root"/packages/patches/jwm/*.patch; do cp "$f" "$w/debian/patches/"; echo "${f##*/}" >>"$w/debian/patches/series"; done
-        { printf 'jwm (2.4.6-2+oldphone1) excalibur; urgency=medium\n\n  * A quick tap on a tray button is not lost.\n\n -- old-phone <old-phone@localhost>  Tue, 29 Dec 2026 00:00:00 +0000\n\n'
+        { printf 'jwm (2.4.6-2+oldphone2) excalibur; urgency=medium\n\n  * A quick tap on a tray button is not lost.\n  * The clock is drawn only when its text changes.\n\n -- old-phone <old-phone@localhost>  Tue, 29 Dec 2026 00:00:00 +0000\n\n'
           cat "$w/debian/changelog"; } >"$w/cl" && mv "$w/cl" "$w/debian/changelog"
         inside 'apt-get install -y --no-install-recommends libcairo2-dev libfribidi-dev libjpeg-dev libpango1.0-dev libpng-dev librsvg2-dev libxext-dev libxft-dev libxinerama-dev libxmu-dev libxpm-dev libxrender-dev autopoint quilt &&
                 cd /build/jwm && QUILT_PATCHES=debian/patches quilt push -a && DEB_BUILD_OPTIONS="nocheck parallel='"$(nproc)"'" dpkg-buildpackage -b -uc -us' >"$out/$p.log" 2>&1 ||
             { tail -30 "$out/$p.log"; exit 1; }
-        cp "$chroot/build/jwm_2.4.6-2+oldphone1_arm64.deb" "$out/"
+        cp "$chroot/build/jwm_2.4.6-2+oldphone2_arm64.deb" "$out/"
         continue ;;
     jgmenu)
         tar -C "$w" --strip-components=1 -xf "$src/jgmenu_4.5.0.orig.tar.gz"

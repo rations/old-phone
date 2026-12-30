@@ -1,0 +1,47 @@
+Description: Draw the clock only when its text changes
+ JWM compares the time with the time drawn last, but never stores it, so it
+ draws the clock three times a second. On a phone that keeps the graphics chip
+ awake a third of the time while nothing on the screen moves.
+Author: old-phone <old-phone@localhost>
+Forwarded: no
+---
+--- a/src/clock.c
++++ b/src/clock.c
+@@ -31,6 +31,7 @@
+    char *zone;                   /**< The time zone to use (NULL = local). */
+    struct ActionNode *actions;   /**< Actions */
+    TimeType lastTime;            /**< Currently displayed time. */
++   char shown[80];               /**< The text drawn last. */
+ 
+    /* The following are used to control popups. */
+    int mousex;                /**< Last mouse x-coordinate. */
+@@ -262,6 +263,12 @@
+       return;
+    }
+ 
++   /* Only draw if the text changed, or after a resize (lastTime is zero). */
++   timeString = GetTimeString(clk->format, clk->zone);
++   if(clk->lastTime.seconds != 0 && !strcmp(timeString, clk->shown)) {
++      return;
++   }
++
+    /* Clear the area. */
+    cp = clk->cp;
+    if(colors[COLOR_CLOCK_BG1] == colors[COLOR_CLOCK_BG2]) {
+@@ -275,7 +282,6 @@
+    }
+ 
+    /* Determine if the clock is the right size. */
+-   timeString = GetTimeString(clk->format, clk->zone);
+    width = GetStringWidth(FONT_CLOCK, timeString);
+    rwidth = width + 4;
+    if(rwidth == clk->cp->requestedWidth || clk->userWidth) {
+@@ -287,6 +293,8 @@
+                    cp->width, timeString);
+ 
+       UpdateSpecificTray(clk->cp->tray, clk->cp);
++      clk->lastTime = *now;
++      snprintf(clk->shown, sizeof(clk->shown), "%s", timeString);
+ 
+    } else {
+ 

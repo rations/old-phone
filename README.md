@@ -22,7 +22,7 @@ Tested on one Moto G51 5G (XT2171-2, codename `cypfq`) with a TPG SIM in Austral
 | Phone program | Calls, missed calls, texts, contacts, settings, ringtones (.wav and .mp3), screen lock |
 | Desktop | Files (pcmanfm), pictures (Viewnior), screenshots with the power and volume down keys; Pivuan's splash at start and restart; Wi-Fi, signal and battery icons |
 | Battery | Readings work. Charging works but has only been watched for short times, and is off after each start |
-| Graphics chip | Off. The processor draws the screen |
+| Graphics chip | Works (Adreno 619, OpenGL 4.6), up to 650 MHz |
 | Sleep (suspend) | Not there yet, so the battery does not last long |
 | Bluetooth, camera, GPS, vibration, MMS, tones during a call | Not there yet |
 | Clock | Starts in 1970, then set from the mobile network or the internet |
@@ -39,7 +39,7 @@ The screen lock has no PIN: it only stops accidental touches.
   for writing, and the kernel leaves the internal storage off.
 - [`phone/phone.cpp`](phone/phone.cpp) is the phone program, in C++ and GTK 3.
 
-"No Android" does not mean "no closed code": Motorola's firmware for the modem, sound and Wi-Fi is still loaded, from your own phone.
+"No Android" does not mean "no closed code": Motorola's firmware for the modem, sound, Wi-Fi and graphics is still loaded, from your own phone.
 
 ## Before you start
 
