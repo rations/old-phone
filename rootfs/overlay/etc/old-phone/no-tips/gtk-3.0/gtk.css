@@ -1,0 +1,2 @@
+/* For the battery icon: a finger leaves tool tips standing, over the panel. GTK cannot turn them off, so this one has no size. */
+tooltip, tooltip * { font-size: 0; min-width: 0; min-height: 0; margin: 0; padding: 0; border: none; box-shadow: none; background: #16242e; color: #16242e; }

@@ -20,7 +20,7 @@ Tested on one Moto G51 5G (XT2171-2, codename `cypfq`) with a TPG SIM in Austral
 | Mobile data, Wi-Fi | Work. 4G and 5G can be switched. With both on, everything goes over Wi-Fi |
 | Screen and touch | Work at 60 Hz, with brightness and the light off when dark. Only the Tianma panel; some G51s have a CSOT one |
 | Phone program | Calls, missed calls, texts, contacts, settings, ringtones (.wav and .mp3), screen lock |
-| Desktop | Files (pcmanfm), pictures (Viewnior), screenshots with the power and volume down keys |
+| Desktop | Files (pcmanfm), pictures (Viewnior), screenshots with the power and volume down keys; Pivuan's splash at start and restart; Wi-Fi, signal and battery icons |
 | Battery | Readings work. Charging works but has only been watched for short times, and is off after each start |
 | Graphics chip | Off. The processor draws the screen |
 | Sleep (suspend) | Not there yet, so the battery does not last long |

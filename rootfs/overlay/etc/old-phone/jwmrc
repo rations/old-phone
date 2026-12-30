@@ -7,7 +7,7 @@
         <!-- Hard spaces: JWM drops the usual ones, and a finger needs the width. -->
         <TrayButton label="    Menu    ">exec:/usr/lib/old-phone/menu panel</TrayButton>
         <TaskList maxwidth="600"/>
-        <Dock width="110"/>
+        <Dock width="64"/>
         <Clock format="%H:%M"/>
     </Tray>
     <Group>
@@ -31,9 +31,10 @@
     <MenuStyle><Font>DejaVu Sans-10</Font><Background>#16242e</Background><Foreground>white</Foreground></MenuStyle>
     <StartupCommand>/usr/lib/old-phone/keyboard start</StartupCommand>
     <StartupCommand>/usr/lib/pivuan/long-press start</StartupCommand>
-    <StartupCommand>/usr/lib/old-phone/keep-phone</StartupCommand>
     <!-- The battery. A tap opens the readings. Below 3.3 V the kernel switches the phone off by itself. -->
-    <StartupCommand>cbatticon --icon-type standard --hide-notification --update-interval 10 --command-left-click 'lxterminal -t Status -e "watch -t -n 5 phone-status"'</StartupCommand>
+    <StartupCommand>XDG_CONFIG_HOME=/etc/old-phone/no-tips cbatticon --icon-type standard --hide-notification --update-interval 10 --command-left-click 'env -u XDG_CONFIG_HOME lxterminal -t Status -e "watch -t -n 5 phone-status"'</StartupCommand>
+    <!-- A little later: the first icon in the panel is the one beside the clock, and that is the battery. -->
+    <StartupCommand>sleep 1.5; exec /usr/lib/old-phone/keep-phone</StartupCommand>
     <Desktops width="1" height="1">
         <!-- The Pivuan logo in the top third, for a screen of 1080 x 2460 -->
         <Background type="image">/usr/share/old-phone/background.png</Background>

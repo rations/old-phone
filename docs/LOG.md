@@ -5,6 +5,20 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: new kernel started on the phone: splash, battery icon and Reboot work
+Kernel `#28` (`out/g51-devuan.img`), started from memory twice. Devuan was on USB 9 s after the bootloader's "Booting" each time.
+- **Splash:** seen by the owner at the start, and again at a restart. No kernel text in between.
+- **Reboot from the menu: works.** 4 s after the touch Linux had ended, 9 s after it the phone was in the bootloader (with the cable in). The card was clean at the next start.
+- **Battery icon** in the panel, with a bolt while charging; a tap opens the readings. Changed after seeing it on the phone:
+  - The icons were 110 dots apart, now 64: Wi-Fi, signal, battery, clock. The battery's program starts first, because the panel puts each new icon on the left.
+  - Our charging icons did not show: GTK's own set comes before `hicolor`. They are now in `/usr/local/share/icons/Pivuan`, where Pivuan's theme finds them.
+  - The tool tip stayed over the panel after a tap. GTK 3 cannot turn tool tips off, so this program gets a style of its own in which they have no size (`/etc/old-phone/no-tips`).
+- `/var/log/boot.log` was missing: plymouth only keeps it with `--attach-to-session`. Now there, on the phone too.
+- Charging goes on with this kernel: computer port, 100 to 380 mA into the battery, 33 degrees.
+- **Open: no TPG in the first 7 minutes after the second start** ("idle", signal 0 %), also after the radio was switched off and on. A scan ended with "unknown error". The SIM is read. The same
+  happened after earlier restarts at this spot; whether the new kernel plays a part is not known.
+- Still to do: Shut Down with this kernel, charging up to full, a wall charger.
+
 ## 2026-12-30: ringing tone, screenshots and Wi-Fi confirmed by the owner; first part of the charging test
 Kernel `#24`, `phone-app` 0.15. The owner tried the ringing tone when calling out, a screenshot and Wi-Fi: "it all works".
 - **Charging, computer port (0.5 A for the whole phone): 14 minutes, 37 to 40 %,** 100 to 340 mA into the battery, at most 32.9 degrees. Ended by hand; charging is off again.

@@ -22,7 +22,7 @@ splash() {   # boot | shutdown | reboot, option
 }
 
 case "$1" in
-    start) splash boot ;;   # with what the start scripts say in /var/log/boot.log
+    start) splash boot --attach-to-session ;;   # what the start scripts say goes to /var/log/boot.log
     hand-over)
         plymouth --ping || exit 0
         # It lets go of the screen, but its picture stays until the desktop has drawn over it.

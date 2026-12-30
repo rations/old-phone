@@ -14,7 +14,7 @@ cp --sparse=always --reflink=auto "$out/rootfs.ext4" "$work/disk"
 { cd "$root/rootfs/overlay"; find . -mindepth 1 -type d -printf 'mkdir %P\n'; find . -type f -printf 'rm %P\nwrite %p %P\n'; } >"$work/files"
 # With --keyboard, the on-screen keyboard is shown.
 if [[ ${1:-} == --keyboard ]]; then
-    sed 's#<StartupCommand>phone-app#<StartupCommand>sleep 14; /usr/lib/old-phone/keyboard toggle</StartupCommand>\n&#' etc/old-phone/jwmrc >"$work/jwmrc"
+    sed 's#<StartupCommand>/usr/lib/old-phone/keyboard start#<StartupCommand>sleep 14; /usr/lib/old-phone/keyboard toggle</StartupCommand>\n&#' etc/old-phone/jwmrc >"$work/jwmrc"
     printf 'rm etc/old-phone/jwmrc\nwrite %s etc/old-phone/jwmrc\n' "$work/jwmrc" >>"$work/files"
 fi
 mkdir "$work/s"
