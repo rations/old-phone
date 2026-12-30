@@ -46,7 +46,13 @@ os.environ.pop('WAYLAND_DISPLAY', None)
 os.environ.pop('AT_SPI_BUS_ADDRESS', None)
 (work / 'phone-status').write_text('#!/bin/sh\necho "Battery:  50 %, pretend"\n')
 (work / 'phone-status').chmod(0o755)
-(work / 'call-sound').write_text(f'#!/bin/sh\necho "$1$2" >>{work}/sound; echo "$EARPIECE $SPEAKER $SYSTEM" >{work}/volumes\n')
+# The other programs' sound has to be off before anything rings and before a call opens the sound.
+alone = f'[ "$(tail -n 1 {work}/programs 2>/dev/null)" = off ] || echo "$*" >>{work}/not-alone'
+(work / 'programs-sound').write_text(f'#!/bin/sh\necho $1 >>{work}/programs\n')
+(work / 'programs-sound').chmod(0o755)
+os.environ['PROGRAMS_SOUND'] = str(work / 'programs-sound')
+programs = lambda: (work / 'programs').read_text().split() if (work / 'programs').exists() else []  # noqa: E731
+(work / 'call-sound').write_text(f'#!/bin/sh\n[ "$1" = off ] || {{ {alone}; }}\necho "$1$2" >>{work}/sound; echo "$EARPIECE $SPEAKER $SYSTEM" >{work}/volumes\n')
 (work / 'call-sound').chmod(0o755)
 os.environ['CALL_SOUND'] = str(work / 'call-sound')
 (work / 'screen').write_text(f'#!/bin/sh\necho "$1" >>{work}/light\n')
@@ -81,6 +87,7 @@ with sqlite3.connect(db_file) as c:
 db_file.chmod(0o600)
 # A ring lasts 3 seconds. It says when it starts and when it is told to stop.
 (work / 'aplay').write_text(f"""#!/bin/sh
+{alone}
 grep -qs spoilt "$2" && {{ echo no >>{work}/ring; exit 1; }}
 echo "start ${{2##*/}}" >>{work}/ring
 (while kill -0 $$ 2>/dev/null; do sleep .05; done; [ -e {work}/end$$ ] || echo stop >>{work}/ring) &
@@ -493,6 +500,7 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         call = mm.ring('+61400000001')
         check('an incoming call shows', ui('button', 'Answer') and ui('label', "Robin <b>O'Hara</b>\n+61400000001"))
         check('it rings', until(lambda: ring() == ['start ring.wav']))
+        check('and other programs are silent', programs() == ['on', 'off'])
         check('and goes on ringing', until(lambda: ring()[-2:] == ['end', 'start ring.wav'], 6))
         picture('4-ringing')
         press('Answer')
@@ -511,7 +519,9 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         check('and back to the earpiece', sound()[-1] == 'earpiece')
         time.sleep(1.2)
         press('Hang up')
+        check('other programs are silent until the call has ended', programs() == ['on', 'off'])
         check('the sound is off after the call', until(lambda: sound()[-1] == 'off'))
+        check('and the other programs play on', until(lambda: programs() == ['on', 'off', 'on']))
         volume_key(1)
         check('without a call the keys change the system volume', until(lambda: volumes() == ['70', '50', '80'] and sound()[-1] == 'offvolume'))
         check('and the volumes are kept', dict(data('select name, value from settings')) ==
@@ -826,6 +836,14 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         os.environ['IDLE'] = '50'   # everything goes dark in half the time
         p = app()
         check('5G stays off', ui('label', 'TPG 4G, signal 60 %', 15) and mm.modes == (8, 0))
+        ask = 'org.freedesktop.ScreenSaver', '/org/freedesktop/ScreenSaver', 'org.freedesktop.ScreenSaver'
+        wish = con.call_sync(*ask, 'Inhibit', S('(ss)', ('test', 'a video')), None, 0, 3000, None).unpack()[0]
+        other = start(sys.executable, '-c', f"""import time
+from gi.repository import Gio, GLib
+c = Gio.bus_get_sync(Gio.BusType.SESSION); c.call_sync(*{ask}, 'Inhibit', GLib.Variant('(ss)', ('test', 'a film')), None, 0, 3000, None); time.sleep(9)""")
+        con.call_sync(*ask, 'UnInhibit', S('(u)', (wish,)), None, 0, 3000, None)
+        other.wait(15)
+        check('it stays on while a program shows a video', light() == 'on')
         check('it goes dark after the time that was set', until(lambda: light() == 'off', 8))
         with sqlite3.connect(db_file) as c:
             c.execute("update settings set value = '120' where name = 'dark after'")
@@ -854,6 +872,7 @@ w.show_all(); Gtk.main()""", stderr=subprocess.DEVNULL)
         check('ending the program gives the screen back', light() == 'on')
         p = app()
         check('still running', not time.sleep(2) and p.poll() is None)
+    check('nothing rang and no call had sound while other programs could play', not (work / 'not-alone').exists())
     ok = True
 except Exception:  # shown now, as closing the bus can end this process
     traceback.print_exc()

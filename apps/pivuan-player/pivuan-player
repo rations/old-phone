@@ -1,0 +1,508 @@
+#!/usr/bin/python3
+#
+# Pivuan Player: music and videos on a phone, with buttons for a finger. mpv plays them.
+#
+#   pivuan-player              the list: what is in Music, Videos and Downloads
+#   pivuan-player FILE...      plays these. If the player is open already, it takes them over
+#
+# Music goes on when the screen goes dark. While a video plays the screen stays on. A call stops the sound; both go on
+# after it (the phone program takes the loudspeaker away and gives it back).
+#
+import json
+import os
+import socket
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkX11", "3.0")
+from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, Pango  # noqa: E402,F401
+
+MUSIC = (".mp3", ".ogg", ".oga", ".opus", ".flac", ".m4a", ".aac", ".wav", ".wma", ".mka")
+VIDEO = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".mpg", ".mpeg", ".3gp", ".ts", ".ogv", ".wmv")
+STEP = 10   # seconds, for the two buttons beside Play
+MOST = 3000   # files in one list
+
+LOOKS = """
+@define-color page #14191c; @define-color card #1f2b32; @define-color press #2f4450; @define-color ink #eef2f4;
+@define-color accent #5fb0dd;
+window, stack, scrolledwindow, viewport, list { background-color: @page; color: @ink; }
+button { padding: 12px; border: none; border-radius: 18px; background: @card; color: @ink; box-shadow: none; text-shadow: none; }
+button:active { background: @press; } button:disabled { opacity: .4; }
+.tabs button { border-radius: 0; font-size: 12pt; min-height: 90px; } .tabs button:checked { background: @accent; color: @page; }
+.tabs button:first-child { border-radius: 18px 0 0 18px; } .tabs button:last-child { border-radius: 0 18px 18px 0; }
+row { padding: 12px 10px; min-height: 100px; border-radius: 18px; background: transparent; color: @ink; }
+row:selected { background: @card; } row:selected .name { color: @accent; }
+.name { font-size: 11pt; } .small { font-size: 8pt; opacity: .7; } .title { font-size: 13pt; font-weight: bold; }
+.nothing { font-size: 12pt; opacity: .6; } .wrong { color: #ff6b63; font-size: 10pt; }
+.keys button { min-height: 130px; border-radius: 40px; font-size: 11pt; } .keys button.play { background: #3a7ca5; color: white; }
+.bar { background: @card; border-radius: 24px; padding: 8px; } .bar button { background: transparent; min-height: 90px; }
+scale slider { min-width: 60px; min-height: 60px; margin: -28px; background: #f6f8f9; border: 1px solid #9fb0b9; border-radius: 30px; box-shadow: none; }
+scale trough { min-height: 10px; margin: 28px; background: #4a5f6b; border: none; } scale highlight { background: #3a86c8; border: none; min-height: 10px; }
+"""
+
+
+def folders(kind):
+    special = GLib.UserDirectory.DIRECTORY_MUSIC if kind == "music" else GLib.UserDirectory.DIRECTORY_VIDEOS
+    named = "Music" if kind == "music" else "Videos"
+    home = os.path.expanduser("~")
+    chosen = GLib.get_user_special_dir(special)
+    # A system without the settings for these folders answers with nothing, or with the home folder.
+    own = chosen if chosen and os.path.realpath(chosen) != os.path.realpath(home) else os.path.join(home, named)
+    return [own, os.path.join(home, "Downloads")]
+
+
+def find(kind):
+    """The files of one kind, by folder and name."""
+    ends, found = MUSIC if kind == "music" else VIDEO, []
+    for top in folders(kind):
+        for here, inside, files in os.walk(top):
+            inside[:] = sorted((d for d in inside if not d.startswith(".")), key=str.lower)
+            found += [os.path.join(here, f) for f in sorted(files, key=str.lower)
+                      if f.lower().endswith(ends) and not f.startswith(".")]
+            if len(found) >= MOST:
+                return found[:MOST]
+    return found
+
+
+def clock(seconds):
+    seconds = max(0, int(seconds or 0))
+    hours, rest = divmod(seconds, 3600)
+    return f"{hours}:{rest // 60:02}:{rest % 60:02}" if hours else f"{rest // 60}:{rest % 60:02}"
+
+
+class Mpv:
+    """One mpv, which draws into our window and is told what to do over a pipe of its own."""
+
+    def __init__(self, xid, heard):
+        self.heard, self.rest = heard, b""
+        ours, theirs = socket.socketpair()
+        self.process = subprocess.Popen(
+            ["mpv", "--no-config", "--no-terminal", "--idle=yes", f"--wid={xid}", f"--input-ipc-client=fd://{theirs.fileno()}",
+             "--input-default-bindings=no", "--input-vo-keyboard=no", "--osc=no", "--osd-level=0", "--ytdl=no", "--load-scripts=no",
+             "--ao=pulse,alsa", "--audio-client-name=Pivuan Player", "--hwdec=no", "--vo=gpu,x11", "--gpu-context=x11egl", "--cursor-autohide=no",
+             "--audio-display=embedded-first", "--stop-screensaver=no", "--keep-open=no", "--loop-playlist=no"],
+            pass_fds=[theirs.fileno()], stdin=subprocess.DEVNULL)
+        theirs.close()
+        self.socket = ours
+        ours.setblocking(False)
+        GLib.io_add_watch(ours.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, self.read)
+        self.tell("keybind", "MBTN_LEFT", "script-message touched")
+        for name in ("time-pos", "duration", "pause", "path", "media-title", "metadata/by-key/artist", "current-tracks/video",
+                     "video-params/aspect", "playlist-pos", "playlist-count", "idle-active"):
+            self.tell("observe_property", 1, name)
+
+    def tell(self, *command):
+        try:
+            self.socket.setblocking(True)
+            self.socket.sendall(json.dumps({"command": command}).encode() + b"\n")
+        except OSError:
+            pass
+        finally:
+            self.socket.setblocking(False)
+
+    def read(self, *_):
+        try:
+            got = self.socket.recv(65536)
+        except BlockingIOError:
+            return True
+        except OSError:
+            got = b""
+        if not got:
+            self.heard({"event": "gone"})
+            return False
+        *lines, self.rest = (self.rest + got).split(b"\n")
+        for line in lines:
+            try:
+                self.heard(json.loads(line))
+            except ValueError:
+                pass
+        return True
+
+    def end(self):
+        self.tell("quit")
+        try:
+            self.process.wait(2)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+
+
+def put(box, child, more=False):
+    box.pack_start(child, more, more, 0)
+    return child
+
+
+def styled(widget, *names):
+    for name in names:
+        widget.get_style_context().add_class(name)
+    return widget
+
+
+def words(text="", style="", centre=False, wrap=False):
+    label = Gtk.Label(label=text, xalign=.5 if centre else 0, ellipsize=Pango.EllipsizeMode.NONE if wrap else Pango.EllipsizeMode.END)
+    if wrap:
+        label.set_line_wrap(True)
+        label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        label.set_justify(Gtk.Justification.CENTER)
+        label.set_lines(3)
+    return styled(label, style) if style else label
+
+
+def picture(name, size):
+    image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.DIALOG)
+    image.set_pixel_size(size)
+    return image
+
+
+def button(what, name, does, size=64):
+    """what: an icon, or a text that starts with a sign or a digit."""
+    b = Gtk.Button(can_focus=False)
+    b.add(picture(what, size) if what.endswith("-symbolic") else Gtk.Label(label=what))
+    b.get_accessible().set_name(name)
+    b.connect("clicked", lambda *_: does())
+    return b
+
+
+class Player(Gtk.ApplicationWindow):
+    def __init__(self, application):
+        super().__init__(application=application, title="Player", icon_name="applications-multimedia")
+        self.set_default_size(1040, 2000)
+        self.maximize()
+        self.state, self.lists, self.wish, self.moving, self.full, self.mpv = {}, {}, None, 0, False, None
+        self.loading = self.played = self.seen = False
+        self.waits = 0
+        self.kind = "music"
+
+        self.pages = Gtk.Stack(vhomogeneous=False)
+        self.add(self.pages)
+        self.pages.add_named(self.list_page(), "list")
+        self.pages.add_named(self.play_page(), "play")
+        self.connect("key-press-event", self.key)
+        self.connect("destroy", lambda *_: self.finish())
+        self.show_all()
+        self.now.hide()
+        self.wrong.hide()
+        self.start_mpv()
+        self.fill()
+
+    # ---- the list
+
+    def list_page(self):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, border_width=16)
+        tabs, first = styled(Gtk.Box(homogeneous=True), "tabs"), None
+        self.tabs = {}
+        for kind, name in (("music", "Music"), ("video", "Videos")):
+            tab = Gtk.RadioButton.new_with_label_from_widget(first, name)
+            tab.set_mode(False)
+            tab.set_can_focus(False)
+            first = first or tab
+            tab.connect("toggled", self.turn, kind)
+            self.tabs[kind] = put(tabs, tab, True)
+        put(page, tabs)
+        self.files = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=True)
+        self.files.connect("row-activated", lambda _, row: self.play(self.lists[self.kind], row.get_index()))
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.add(self.files)
+        self.empty = words("", "nothing", centre=True, wrap=True)
+        self.middle = Gtk.Stack()
+        self.middle.add_named(scroll, "files")
+        self.middle.add_named(self.empty, "empty")
+        put(page, self.middle, True)
+        # What plays now. A tap on it goes back to its page.
+        self.now = styled(Gtk.Box(spacing=6), "bar")
+        self.now_name = words("", "name")
+        name = Gtk.Button(can_focus=False)
+        name.add(self.now_name)
+        name.get_accessible().set_name("Show what plays")
+        name.connect("clicked", lambda *_: self.pages.set_visible_child_name("play"))
+        put(self.now, name, True)
+        self.now_play = put(self.now, button("media-playback-pause-symbolic", "Pause", self.pause))
+        put(page, self.now)
+        return page
+
+    def turn(self, tab, kind):
+        if tab.get_active():
+            self.kind = kind
+            self.fill()
+
+    def fill(self):
+        """Reads the folders again and shows the list, without losing the place that plays."""
+        files = self.lists[self.kind] = find(self.kind)
+        for row in self.files.get_children():
+            row.destroy()
+        for path in files:
+            line, text = Gtk.Box(spacing=20), Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            put(line, picture("audio-x-generic" if self.kind == "music" else "video-x-generic", 72))
+            put(text, words(os.path.splitext(os.path.basename(path))[0], "name"))
+            folder = os.path.basename(os.path.dirname(path))
+            put(text, words(folder, "small"))
+            text.set_valign(Gtk.Align.CENTER)
+            put(line, text, True)
+            row = Gtk.ListBoxRow(can_focus=False)
+            row.add(line)
+            row.path = path
+            self.files.add(row)
+        self.files.show_all()
+        self.empty.set_text("Nothing here yet.\nCopy music into the folder Music."
+                            if self.kind == "music" else "Nothing here yet.\nCopy videos into the folder Videos.")
+        self.middle.set_visible_child_name("files" if files else "empty")
+        self.mark()
+
+    def mark(self):
+        path = self.state.get("path")
+        self.files.unselect_all()
+        for row in self.files.get_children():
+            if row.path == path:
+                self.files.select_row(row)
+
+    # ---- what plays
+
+    def play_page(self):
+        self.page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, border_width=16)
+        self.top = put(self.page, Gtk.Box(spacing=12))
+        put(self.top, button("go-previous-symbolic", "Back to the list", self.back))
+        self.title = put(self.top, words("", "title"), True)
+        self.whole = put(self.top, button("view-fullscreen-symbolic", "Whole screen", lambda: self.fill_screen(True)))
+        # mpv puts its picture over this. For music without one there is a large sign.
+        self.screen = put(self.page, Gtk.DrawingArea(), True)
+        self.screen.connect("draw", self.draw_sign)
+        self.under = put(self.page, Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10))
+        self.artist = put(self.under, words("", "small", centre=True))
+        self.wrong = put(self.under, words("", "wrong", centre=True, wrap=True))
+        self.place = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, draw_value=False, can_focus=False,
+                               adjustment=Gtk.Adjustment(value=0, lower=0, upper=1, step_increment=1))
+        self.place.get_accessible().set_name("Place")
+        self.place.connect("change-value", self.move)
+        put(self.under, self.place)
+        times = put(self.under, Gtk.Box())
+        self.at, self.length = put(times, words("0:00", "small"), True), put(times, words("0:00", "small"))
+        keys = styled(put(self.under, Gtk.Box(spacing=12, homogeneous=True)), "keys")
+        self.before = put(keys, button("media-skip-backward-symbolic", "The one before", self.previous), True)
+        put(keys, button(f"−{STEP} s", "Ten seconds back", lambda: self.mpv.tell("seek", -STEP, "relative")), True)
+        self.key_play = styled(put(keys, button("media-playback-start-symbolic", "Play", self.pause, 90), True), "play")
+        put(keys, button(f"+{STEP} s", "Ten seconds on", lambda: self.mpv.tell("seek", STEP, "relative")), True)
+        self.after = put(keys, button("media-skip-forward-symbolic", "The next one", lambda: self.mpv.tell("playlist-next")), True)
+        return self.page
+
+    def draw_sign(self, area, c):
+        c.set_source_rgb(*((0, 0, 0) if self.film() else (.078, .098, .11)))   # black, or the colour of the page
+        c.paint()
+        if self.state.get("path") and not self.film():
+            size = min(400, area.get_allocated_width(), area.get_allocated_height())
+            sign = Gtk.IconTheme.get_default().load_icon("audio-x-generic", size, Gtk.IconLookupFlags.FORCE_SIZE)
+            Gdk.cairo_set_source_pixbuf(c, sign, (area.get_allocated_width() - size) // 2, (area.get_allocated_height() - size) // 2)
+            c.paint()
+
+    def start_mpv(self):
+        self.screen.realize()
+        window = self.screen.get_window()
+        window.ensure_native()
+        Gdk.Display.get_default().sync()
+        try:
+            self.mpv = Mpv(window.get_xid(), self.heard)
+        except OSError:
+            self.say("mpv is not installed.")
+
+    def say(self, text):
+        self.wrong.set_text(text)
+        self.wrong.set_visible(bool(text))
+
+    def play(self, files, first=0):
+        if not self.mpv or not files:
+            return
+        self.say("")
+        self.loading = True   # until the first one starts: what mpv says about the old list does not count
+        self.mpv.tell("stop")
+        for path in files:
+            # The whole path, so that a name can never be read as an address or an option.
+            self.mpv.tell("loadfile", os.path.abspath(path), "append")
+        self.pages.set_visible_child_name("play")
+        # Only once the page can be seen: mpv takes the message that our window has appeared for one about its own window, and
+        # then never shows it (mpv 0.40, MapNotify in video/out/x11_common.c).
+        self.first = first
+        if not self.waits:
+            self.waits = GLib.timeout_add(60, self.begin)
+
+    def begin(self):
+        if not self.screen.get_mapped() or not self.seen:
+            self.seen = self.screen.get_mapped()
+            return True
+        self.waits = 0
+        self.mpv.tell("set_property", "pause", False)
+        self.mpv.tell("set_property", "playlist-pos", self.first)
+        return False
+
+    def pause(self):
+        if self.mpv:
+            self.mpv.tell("cycle", "pause")
+
+    def previous(self):   # back to the beginning first, as every player does
+        if (self.state.get("time-pos") or 0) > 4 or not self.state.get("playlist-pos"):
+            self.mpv.tell("seek", 0, "absolute")
+        else:
+            self.mpv.tell("playlist-prev")
+
+    def move(self, _scale, _how, value):
+        """The finger on the slider. The slider stays with it; mpv follows a few times a second."""
+        length = self.state.get("duration") or 0
+        value = max(0, min(value, length))
+        if not self.moving:
+            self.moving = GLib.timeout_add(150, self.follow)
+        self.wanted = value
+        self.place.set_value(value)
+        self.at.set_text(clock(value))
+        return True
+
+    def follow(self):
+        self.moving = 0
+        self.mpv.tell("seek", self.wanted, "absolute")
+        return False
+
+    def back(self):
+        self.seen = False
+        self.pages.set_visible_child_name("list")
+
+    def fill_screen(self, on):
+        """The picture alone. A wide one is turned, so that it is large on an upright screen."""
+        self.full = on
+        for part in (self.top, self.under):
+            part.set_visible(not on)
+        self.page.set_border_width(0 if on else 16)
+        (self.fullscreen if on else self.unfullscreen)()
+        area = self.get_screen().get_root_window()
+        wide = (self.state.get("video-params/aspect") or 1) > 1 and area.get_height() > area.get_width()
+        self.mpv.tell("set_property", "video-rotate", 90 if on and wide else 0)
+
+    def key(self, _window, event):
+        if event.keyval == Gdk.KEY_Escape and self.full:
+            self.fill_screen(False)
+        elif event.keyval in (Gdk.KEY_space, Gdk.KEY_AudioPlay, Gdk.KEY_AudioPause):
+            self.pause()
+        else:
+            return False
+        return True
+
+    # ---- what mpv says
+
+    def heard(self, what):
+        event = what.get("event")
+        if event == "gone":
+            self.mpv = None
+            self.stay_lit(False)
+            self.say("The player behind this window has ended. Close the window and open it again.")
+        elif event == "client-message" and what.get("args") == ["touched"]:
+            if self.film():
+                self.fill_screen(not self.full)
+        elif event == "end-file" and what.get("reason") == "error":
+            self.say(f"Cannot be played: {os.path.basename(self.state.get('path') or '')}")
+        elif event == "start-file":
+            self.loading = False
+        elif event == "file-loaded":
+            self.played = True
+            self.say("")
+        elif event == "property-change":
+            self.state[what["name"]] = what.get("data")
+            self.changed(what["name"])
+
+    def film(self):
+        track = self.state.get("current-tracks/video")
+        return bool(track) and not track.get("albumart") and not track.get("image")
+
+    def changed(self, name):
+        s = self.state
+        if name == "time-pos":
+            if not self.moving:
+                self.place.set_value(s[name] or 0)
+                self.at.set_text(clock(s[name]))
+            return
+        if name == "duration":
+            self.place.set_range(0, max(1, s[name] or 1))
+            self.length.set_text(clock(s[name]))
+        if name in ("path", "media-title"):
+            path = s.get("path")
+            text = s.get("media-title") or ""
+            # Without a title of its own mpv gives the file's name.
+            if path and text == os.path.basename(path):
+                text = os.path.splitext(text)[0]
+            self.title.set_text(text)
+            self.now_name.set_text(text)
+            self.now.set_visible(bool(path))
+            if name == "path":
+                self.mark()
+        if name == "metadata/by-key/artist":
+            self.artist.set_text(s[name] or "")
+        if name == "current-tracks/video":
+            self.screen.queue_draw()
+            self.whole.set_sensitive(self.film())
+        if name in ("playlist-pos", "playlist-count"):
+            self.after.set_sensitive((s.get("playlist-pos") or 0) + 1 < (s.get("playlist-count") or 0))
+        if name == "idle-active" and s[name] and s.get("path") is None and self.played and not self.loading:   # the end of the list
+            if self.full:
+                self.fill_screen(False)
+            if not self.wrong.get_visible():
+                self.back()
+        still = s.get("pause") or s.get("idle-active")
+        for b, size in ((self.key_play, 90), (self.now_play, 64)):
+            b.get_child().set_from_icon_name(f"media-playback-{'start' if still else 'pause'}-symbolic", Gtk.IconSize.DIALOG)
+            b.get_child().set_pixel_size(size)
+            b.get_accessible().set_name("Play" if still else "Pause")
+        self.stay_lit(self.film() and not still)
+
+    def stay_lit(self, on):
+        """Asks the desktop not to let the screen go dark (the phone program answers)."""
+        if on == bool(self.wish):
+            return
+        bus, there = self.get_application().get_dbus_connection(), ("org.freedesktop.ScreenSaver",) * 2
+        try:
+            if on:
+                self.wish = bus.call_sync(there[0], "/org/freedesktop/ScreenSaver", there[1], "Inhibit",
+                                          GLib.Variant("(ss)", ("pivuan-player", "a video is playing")), None, 0, 1000, None).unpack()[0]
+            else:
+                wish, self.wish = self.wish, None
+                bus.call_sync(there[0], "/org/freedesktop/ScreenSaver", there[1], "UnInhibit", GLib.Variant("(u)", (wish,)), None, 0, 1000, None)
+        except (GLib.Error, AttributeError):   # nobody there who darkens the screen
+            pass
+
+    def finish(self):
+        if self.waits:
+            GLib.source_remove(self.waits)
+        self.stay_lit(False)
+        if self.mpv:
+            self.mpv.heard = lambda *_: None
+            self.mpv.end()
+            self.mpv = None
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.pivuan.Player", flags=Gio.ApplicationFlags.HANDLES_OPEN)
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        # A finger is a mouse here (pivuan-long-press); with this it scrolls a list.
+        Gtk.set_debug_flags(Gtk.get_debug_flags() | Gtk.DebugFlag.TOUCHSCREEN)
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+        looks = Gtk.CssProvider()
+        looks.load_from_data(LOOKS.encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), looks, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def window(self):
+        return self.get_active_window() or Player(self)
+
+    def do_activate(self):
+        window = self.window()
+        window.fill()
+        window.present()
+
+    def do_open(self, files, _count, _hint):
+        window = self.window()
+        window.present()
+        window.play([f.get_path() for f in files if f.get_path()])
+
+
+if __name__ == "__main__":
+    GLib.set_prgname("pivuan-player")
+    sys.exit(App().run(sys.argv))

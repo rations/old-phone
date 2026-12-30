@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Player
+Comment=Music and videos
+Exec=pivuan-player %F
+Icon=applications-multimedia
+Terminal=false
+Categories=GTK;AudioVideo;Player;
+StartupWMClass=pivuan-player
+MimeType=audio/mpeg;audio/mp4;audio/aac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/flac;audio/x-wav;audio/vnd.wave;audio/x-ms-wma;audio/x-matroska;video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/vnd.avi;video/mpeg;video/3gpp;video/ogg;video/mp2t;video/x-ms-wmv;

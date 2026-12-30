@@ -39,7 +39,7 @@ cp -a "$here/overlay" "$work/in/"
 cp "$pivuan_keys" "$work/in/keys/"
 cp "$private/ssh/old-phone.pub" "$work/in/authorized_keys"
 mkdir "$work/in/debs"
-for p in old-phone-rmtfs 81voltd q6voiced old-phone-app jwm jgmenu modemmanager libmm-glib0; do
+for p in old-phone-rmtfs 81voltd q6voiced old-phone-app pivuan-player jwm jgmenu modemmanager libmm-glib0; do
     d=("$root/out/packages/${p}"_*.deb)
     [[ ${#d[@]} = 1 && -s ${d[0]} ]] || { echo "There must be one package $p in out/packages (packages/build.sh)." >&2; exit 1; }
     cp "${d[0]}" "$work/in/debs/"
@@ -77,6 +77,8 @@ sed -i -E 's/^([2-6]:23:respawn:.*getty.*)$/#\1/' /etc/inittab
 sed -i -E 's/^(1:2345:respawn:.*getty) (.*)$/\1 --autologin phone \2/' /etc/inittab
 grep -q '^1:.*--autologin phone' /etc/inittab
 echo 'GS0:2345:respawn:/sbin/getty -L ttyGS0 115200 vt100' >>/etc/inittab
+# This file makes every ALSA program ask PulseAudio first, the bell and the call's mixer too: they must not wait for it.
+dpkg-divert --quiet --add --rename --divert /etc/alsa/99-pulse.conf.off /etc/alsa/conf.d/99-pulse.conf
 # For usr/share/glib-2.0/schemas/90_old-phone.gschema.override
 /usr/lib/aarch64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas
 update-rc.d old-phone-firstboot defaults

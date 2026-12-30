@@ -21,6 +21,7 @@ Tested on one Moto G51 5G (XT2171-2, codename `cypfq`) with a TPG SIM in Austral
 | Screen and touch | Work at 60 Hz, with brightness and the light off when dark. Only the Tianma panel; some G51s have a CSOT one |
 | Phone program | Calls, missed calls, texts, contacts, settings, ringtones (.wav and .mp3), screen lock |
 | Desktop | Files (pcmanfm), pictures (Viewnior), screenshots with the power and volume down keys; Pivuan's splash at start and restart; Wi-Fi, signal and battery icons |
+| Music and videos | [Pivuan Player](apps/pivuan-player/pivuan-player), with mpv. A call or the bell silences all other programs, and they play on afterwards |
 | Battery | Readings work. Charging works but has only been watched for short times, and is off after each start |
 | Graphics chip | Works (Adreno 619, OpenGL 4.6), up to 650 MHz |
 | Sleep (suspend) | Not there yet, so the battery does not last long |
@@ -106,7 +107,7 @@ The APN for mobile data is Vodafone Australia's. Change it in
 [`mobile-data.nmconnection`](rootfs/overlay/etc/NetworkManager/system-connections/mobile-data.nmconnection) for another network.
 
 **6. Test on the computer.** `tools/test-g51-boot.sh`, `tools/test-card-start.sh`, `tools/test-rootfs.sh` and `tools/test-desktop.sh` run
-in QEMU. `tools/test-phone-app.py` works the phone program against a pretend modem.
+in QEMU. `tools/test-phone-app.py` works the phone program against a pretend modem, `tools/test-player.py` the player with a pretend mpv.
 
 ## Starting it
 

@@ -411,13 +411,36 @@ static void run_sound(const char *what) {
     g_strfreev(env);
 }
 
+// Other programs play through PulseAudio, and only while there is no call and nothing rings: the loudspeaker takes one player
+// at a time. Off at once, before the bell or the call. On a moment later, when what played has let go of the loudspeaker.
+static void programs_sound(bool on) {
+    static int now = -1;
+    if (now == on) return;
+    now = on;
+    const char *args[] = {"/usr/lib/old-phone/programs-sound", on ? "on" : "off", nullptr};
+    if (const char *other = g_getenv("PROGRAMS_SOUND")) args[0] = other;   // for the test
+    g_spawn_sync(nullptr, const_cast<char **>(args), nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+}
+
+static void programs_play_on() {
+    static guint later = 0;
+    if (later) g_source_remove(later);
+    later = g_timeout_add(700, [](gpointer) -> gboolean {
+        later = 0;
+        if (A.sound == "off" && !A.ring && !A.ring_more && A.calls.empty()) programs_sound(true);
+        return G_SOURCE_REMOVE;
+    }, nullptr);
+}
+
 static void set_sound(const string &where) {
     if (where == A.sound) return;
+    if (where != "off") programs_sound(false);
     A.sound = where;
     run_sound(nullptr);
 }
 
 static const char BELL[] = "/usr/share/old-phone/ring.wav";   // one "ring-ring" and the quiet after it
+static const char LOUDSPEAKER[] = "plughw:MotorolaG51,0";      // straight, not through PulseAudio
 static const char RINGBACK[] = "/usr/share/old-phone/ringback.wav";
 
 static bool ends_with(const string &name, const char *end) {   // in small or capital letters
@@ -439,6 +462,7 @@ static void stop_ring() {
     if (A.ring) kill(A.ring, SIGKILL);
     A.ring = 0;
     A.ring_more = false;
+    programs_play_on();
 }
 
 static gboolean play_tone(gpointer) {
@@ -447,14 +471,17 @@ static gboolean play_tone(gpointer) {
     static string file;
     file = !A.ringback.empty() ? RINGBACK : tone().empty() || A.ring_fails > 1 ? BELL : tone_file(tone());
     // play (from sox) takes .wav and .mp3 as they are. A second of quiet at the end keeps a very short one from hammering.
-    const char *bell[] = {"aplay", "-q", file.c_str(), nullptr}, **args = bell,
+    const char *bell[] = {"aplay", "-q", file.c_str(), "-D", LOUDSPEAKER, nullptr}, **args = bell,
                *other[] = {"play", "-q", "-V1", "-t", ends_with(file, ".mp3") ? "mp3" : "wav", file.c_str(), "pad", "0", "1", nullptr};
     if (file != BELL && file != RINGBACK) args = other;
     static gint64 since;
     since = g_get_monotonic_time();
     GError *e = nullptr;
-    if (!g_spawn_async(nullptr, const_cast<char **>(args), nullptr, GSpawnFlags(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD),
-                       nullptr, nullptr, &A.ring, &e)) {
+    char **env = g_environ_setenv(g_environ_setenv(g_get_environ(), "AUDIODRIVER", "alsa", TRUE), "AUDIODEV", LOUDSPEAKER, TRUE);   // for play
+    bool ok = g_spawn_async(nullptr, const_cast<char **>(args), env, GSpawnFlags(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD),
+                            nullptr, nullptr, &A.ring, &e);
+    g_strfreev(env);
+    if (!ok) {
         g_warning("ringing: %s", e->message);
         g_clear_error(&e);
         A.ring = 0;
@@ -464,7 +491,7 @@ static gboolean play_tone(gpointer) {
         g_spawn_close_pid(pid);
         if (pid != A.ring) return;
         A.ring = 0;
-        if (!A.ring_more) return;
+        if (!A.ring_more) { programs_play_on(); return; }
         // If it ended at once it could not play, perhaps because something else was just playing. Not for ever, though.
         bool failed = g_get_monotonic_time() - since < G_USEC_PER_SEC / 2;
         A.ring_fails = failed ? A.ring_fails + 1 : 0;
@@ -480,6 +507,7 @@ static void start_ring(bool again = true) {
     stop_ring();
     A.ring_more = again;
     A.ring_fails = 0;
+    programs_sound(false);
     play_tone(nullptr);
     if (!again) A.ring_once = g_timeout_add_seconds(10, [](gpointer) -> gboolean {
         A.ring_once = 0;
@@ -586,7 +614,7 @@ static void show_call() {
     bool was = string(gtk_stack_get_visible_child_name(GTK_STACK(A.top))) == "call";
     if (it == A.calls.end()) {
         set_ringback(false);
-        stop_ring();
+        stop_ring();   // this lets the programs play on, too
         set_sound("off");
         gtk_stack_set_visible_child_name(GTK_STACK(A.top), "main");
         gtk_window_set_keep_above(GTK_WINDOW(A.window), FALSE);
@@ -1898,6 +1926,54 @@ static int idle_seconds() {   // since the last touch or key
     return int(std::min(idle, (g_get_monotonic_time() - A.lit) / G_USEC_PER_SEC));
 }
 
+// Programs that show a video ask that the screen stays on (org.freedesktop.ScreenSaver, as on other desktops). The wish ends
+// when they take it back, or end. It counts only while they can be seen: not for a locked screen, and not during a call.
+static struct { std::map<guint, guint> wishes; guint next = 1; } awake;   // the number we gave out -> the watch on the program
+
+static void end_wish(guint cookie) {
+    auto it = awake.wishes.find(cookie);
+    if (it == awake.wishes.end()) return;
+    g_bus_unwatch_name(it->second);
+    awake.wishes.erase(it);
+    A.lit = g_get_monotonic_time();   // the time until dark begins now
+}
+
+static void answer_wishes() {
+    static const char XML[] =
+        "<node><interface name='org.freedesktop.ScreenSaver'>"
+        "<method name='Inhibit'><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='u' direction='out'/></method>"
+        "<method name='UnInhibit'><arg type='u' direction='in'/></method>"
+        "<method name='GetActive'><arg type='b' direction='out'/></method>"
+        "<method name='SimulateUserActivity'/>"
+        "</interface></node>";
+    GDBusConnection *bus = g_application_get_dbus_connection(G_APPLICATION(A.app));
+    if (!bus) return;
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(XML, nullptr);
+    static const GDBusInterfaceVTable calls = {[](GDBusConnection *bus, const gchar *sender, const gchar *, const gchar *, const gchar *method,
+                                                  GVariant *with, GDBusMethodInvocation *call, gpointer) {
+        string m = method;
+        if (m == "Inhibit") {
+            guint cookie = awake.next++;
+            awake.wishes[cookie] = g_bus_watch_name_on_connection(bus, sender, G_BUS_NAME_WATCHER_FLAGS_NONE, nullptr,
+                [](GDBusConnection *, const gchar *, gpointer cookie) {
+                    // Not from inside the watch that this ends.
+                    g_idle_add([](gpointer cookie) -> gboolean { end_wish(GPOINTER_TO_UINT(cookie)); return G_SOURCE_REMOVE; }, cookie);
+                }, GUINT_TO_POINTER(cookie), nullptr);
+            g_dbus_method_invocation_return_value(call, g_variant_new("(u)", cookie));
+        } else if (m == "UnInhibit") {
+            guint cookie;
+            g_variant_get(with, "(u)", &cookie);
+            end_wish(cookie);
+            g_dbus_method_invocation_return_value(call, nullptr);
+        } else if (m == "GetActive") g_dbus_method_invocation_return_value(call, g_variant_new("(b)", gboolean(A.dark)));
+        else g_dbus_method_invocation_return_value(call, nullptr);
+    }, nullptr, nullptr, {}};
+    for (const char *path : {"/org/freedesktop/ScreenSaver", "/ScreenSaver"})
+        g_dbus_connection_register_object(bus, path, node->interfaces[0], &calls, nullptr, nullptr, nullptr);
+    g_dbus_node_info_unref(node);
+    g_bus_own_name_on_connection(bus, "org.freedesktop.ScreenSaver", G_BUS_NAME_OWNER_FLAGS_NONE, nullptr, nullptr, nullptr, nullptr);
+}
+
 // Once a second: the screen goes dark by itself.
 static gboolean watch_idle(gpointer) {
     if (A.dark) return G_SOURCE_CONTINUE;
@@ -1910,7 +1986,7 @@ static gboolean watch_idle(gpointer) {
     } else if (A.locked) {
         limit = 10;
         fill_shade();
-    }
+    } else if (!awake.wishes.empty()) return G_SOURCE_CONTINUE;
     if (const char *other = g_getenv("IDLE")) limit = limit * atoi(other) / 100;   // for the test
     if (limit && idle_seconds() >= limit) {
         if (A.shown.empty()) A.locked = true;
@@ -2445,6 +2521,8 @@ static void build(GApplication *) {
     show_threads();
     show_people();
     g_dbus_connection_signal_subscribe(A.bus, MM, nullptr, nullptr, nullptr, nullptr, G_DBUS_SIGNAL_FLAGS_NONE, on_signal, nullptr, nullptr);
+    answer_wishes();
+    programs_play_on();   // it may have ended during a call and started again
     poll(nullptr);
     g_timeout_add_seconds(5, poll, nullptr);
 }

@@ -59,6 +59,9 @@
                 </Not>
             </And>
         </Include>
+        <Exclude>
+            <Filename>pivuan-player.desktop</Filename>
+        </Exclude>
     </Menu>
 
     <Menu>
@@ -73,6 +76,10 @@
                 </Or>
             </And>
         </Include>
+        <Exclude>
+            <Filename>mpv.desktop</Filename>
+            <Filename>pivuan-player.desktop</Filename>
+        </Exclude>
     </Menu>
 
     <Menu>

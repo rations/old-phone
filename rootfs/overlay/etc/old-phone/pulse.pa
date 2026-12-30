@@ -1,0 +1,10 @@
+# PulseAudio for the desktop session (usr/lib/old-phone/programs-sound). Not the system's default.pa: that one looks for sound
+# cards by itself and would take what belongs to the calls.
+.fail
+load-module module-native-protocol-unix
+# mmap=0, tsched=0: this sound driver plays only what is reported to it as written. "mono,mono": the phone has one loudspeaker,
+# and gets both sides of stereo music. Parts of 50 ms, 200 ms in all.
+load-module module-alsa-sink device=hw:MotorolaG51,0 sink_name=speaker sink_properties=device.description=Loudspeaker mmap=0 tsched=0 rate=48000 format=s16le channels=2 channel_map=mono,mono fragments=4 fragment_size=9600
+set-default-sink speaker
+# Two seconds without sound: the loudspeaker's amplifier goes off.
+load-module module-suspend-on-idle timeout=2

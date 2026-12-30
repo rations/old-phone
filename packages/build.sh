@@ -6,6 +6,7 @@
 #   jwm              Devuan's, with the fix in packages/patches/jwm for taps on the panel and for the clock
 #   jgmenu           Devuan's, with the fix in packages/patches/jgmenu for taps outside an open sub-menu
 #   phone            our phone program (phone/phone.cpp): calls, texts, contacts, signal icon
+#   player           Pivuan Player (apps/pivuan-player): music and videos
 #   modemmanager     Debian's, with the fixes in packages/patches/modemmanager
 # The sources are in ~/third_party, or $THIRD_PARTY (docs/SOURCES.md). The tools live in out/build-root, made on the first run.
 set -euo pipefail
@@ -19,7 +20,7 @@ arm() { "$root/tools/in-arm64.sh" "$@"; }
 inside() {
     arm sh -ec 'mount --rbind /dev "$0/dev"; mount -t proc proc "$0/proc"; exec chroot "$0" sh -ec "$1"' "$chroot" "$1"
 }
-want=("$@"); ((${#want[@]})) || want=(rmtfs 81voltd q6voiced phone jwm jgmenu modemmanager)
+want=("$@"); ((${#want[@]})) || want=(rmtfs 81voltd q6voiced phone player jwm jgmenu modemmanager)
 mkdir -p "$out" "$root/out/apt-cache"
 
 if [[ ! -e $chroot/.ready ]]; then
@@ -56,9 +57,14 @@ for p in "${want[@]}"; do
         build='mkdir -p pkg/usr/bin && gcc -O2 -o pkg/usr/bin/q6voiced q6voiced.c $(pkgconf --cflags --libs dbus-1 alsa) && strip pkg/usr/bin/q6voiced' ;;
     phone)
         cp "$root/phone/phone.cpp" "$w/"
-        name=old-phone-app version=0.15 depends='libc6, adwaita-icon-theme, sox, libsox-fmt-mp3, libstdc++6, libgtk-3-0t64, libx11-6, libxi6, libxtst6, libsqlite3-0, modemmanager, alsa-utils'
+        name=old-phone-app version=0.16 depends='libc6, adwaita-icon-theme, sox, libsox-fmt-mp3, libstdc++6, libgtk-3-0t64, libx11-6, libxi6, libxtst6, libsqlite3-0, modemmanager, alsa-utils'
         text='Calls, texts and contacts, for ModemManager'
         build='mkdir -p pkg/usr/bin && g++ -std=c++17 -O2 -Wall -Wextra -o pkg/usr/bin/phone-app phone.cpp $(pkgconf --cflags --libs gtk+-3.0) -lsqlite3 -lX11 -lXext -lXi -lXtst && strip pkg/usr/bin/phone-app' ;;
+    player)
+        cp "$root"/apps/pivuan-player/pivuan-player{,.desktop} "$w/"
+        name=pivuan-player version=1.0 depends='mpv, python3-gi, gir1.2-gtk-3.0, pulseaudio-utils'
+        text='Music and videos on a phone, with buttons for a finger'
+        build='install -D -m 755 pivuan-player pkg/usr/bin/pivuan-player && install -D -m 644 pivuan-player.desktop pkg/usr/share/applications/pivuan-player.desktop' ;;
     jwm)
         tar -C "$w" --strip-components=1 -xf "$src/jwm_2.4.6.orig.tar.gz"
         tar -C "$w" -xf "$src/jwm_2.4.6-2.debian.tar.xz"

@@ -7,6 +7,7 @@ part() { printf '%s\n' "$programs" | awk -v part="$1" '/^[^,]*,\^tag\(/ { tags =
 cat <<'M'
 Phone and texts,phone-app,phone
 Home,pcmanfm "$HOME",user-home
+Player,pivuan-player,applications-multimedia
 Terminal,lxterminal,utilities-terminal
 Show or hide keyboard,/usr/lib/old-phone/keyboard toggle,input-keyboard
 Screenshot,sh -c "sleep 1; exec pivuan-screenshot screen",accessories-screenshot-tool

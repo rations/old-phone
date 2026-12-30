@@ -1,0 +1,33 @@
+#!/bin/sh
+# The sound of programs: PulseAudio mixes it and plays it on the loudspeaker. The sound driver takes one player at a time, so
+# the phone program sends PulseAudio away from the loudspeaker while it rings and during a call. Music then stands still, and
+# goes on afterwards. The bell and the calls do not pass through PulseAudio: they work without it too.
+#   programs-sound run     in the desktop session: runs PulseAudio, and starts it again if it ends
+#   programs-sound off     lets go of the loudspeaker. When this returns it is free
+#   programs-sound on      plays on
+quiet=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/old-phone-quiet
+sink() { timeout -k 1 1 pactl suspend-sink speaker "$1" 2>/dev/null; }
+case $1 in
+    run)
+        rm -f "$quiet"
+        # One from an earlier desktop does not end with it.
+        i=0; while pkill -x pulseaudio && [ $i -lt 20 ]; do i=$((i + 1)); sleep .1; done
+        # Once the sound card is there. This ends with the desktop's message bus.
+        while dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.GetId >/dev/null 2>&1; do
+            if grep -q MotorolaG51 /proc/asound/cards 2>/dev/null && [ ! -e "$quiet" ]; then
+                pulseaudio -n --file=/etc/old-phone/pulse.pa --daemonize=no --use-pid-file=no --exit-idle-time=-1 --log-target=syslog --log-level=warning
+                logger -t programs-sound "PulseAudio ended ($?)"
+            fi
+            sleep 2
+        done ;;
+    off)
+        touch "$quiet"
+        # A PulseAudio that does not answer has to go: a call must ring.
+        pidof -q pulseaudio || exit 0
+        sink 1 || { logger -t programs-sound 'PulseAudio did not let go of the loudspeaker'; pkill -KILL -x pulseaudio; } ;;
+    on)
+        rm -f "$quiet"
+        pidof -q pulseaudio && sink 0
+        exit 0 ;;
+    *) echo "Usage: $0 run|off|on" >&2; exit 2 ;;
+esac

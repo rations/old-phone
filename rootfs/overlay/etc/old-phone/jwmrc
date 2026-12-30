@@ -30,6 +30,7 @@
     <PopupStyle enabled="false"/>
     <MenuStyle><Font>DejaVu Sans-10</Font><Background>#16242e</Background><Foreground>white</Foreground></MenuStyle>
     <StartupCommand>/usr/lib/old-phone/keyboard start</StartupCommand>
+    <StartupCommand>/usr/lib/old-phone/programs-sound run</StartupCommand>
     <StartupCommand>/usr/lib/pivuan/long-press start</StartupCommand>
     <!-- The battery. A tap opens the readings. Below 3.3 V the kernel switches the phone off by itself. -->
     <StartupCommand>XDG_CONFIG_HOME=/etc/old-phone/no-tips cbatticon --icon-type standard --hide-notification --update-interval 10 --command-left-click 'env -u XDG_CONFIG_HOME lxterminal -t Status -e "watch -t -n 5 phone-status"'</StartupCommand>

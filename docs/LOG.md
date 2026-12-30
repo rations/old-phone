@@ -5,6 +5,21 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: sound of several programs (PulseAudio), and Pivuan Player
+Same kernel. New: `pulseaudio`, `mpv`, `pivuan-player` 1.0 (`apps/pivuan-player`), `phone-app` 0.16. Checked on the phone with pretend touches, and by `tools/test-phone-app.py` and `tools/test-player.py`.
+- **PulseAudio plays the sound of programs; calls and the bell do not pass through it.** The sound driver takes one player at a time. So before it rings, and during a call, the phone program sends
+  PulseAudio away from the loudspeaker (`/usr/lib/old-phone/programs-sound off`), and lets it back 0.7 s afterwards. If PulseAudio does not answer within a second it is ended: a call must ring.
+  - Tried on the phone: music plays, the bell takes the loudspeaker, music comes back. A video stands still at the same place meanwhile. **Not yet tried with a real call.**
+  - The package `pulseaudio` brings `/etc/alsa/conf.d/99-pulse.conf`, which makes every ALSA program ask PulseAudio first, `aplay` and `amixer` too. Put aside with `dpkg-divert`. On a phone set up earlier:
+    `dpkg-divert --add --rename --divert /etc/alsa/99-pulse.conf.off /etc/alsa/conf.d/99-pulse.conf`. Then, with PulseAudio frozen (`kill -STOP`), the bell takes the loudspeaker after 1 s.
+  - No gaps in 11 s of a tone with all eight cores busy (heard with the phone's own microphone), and as loud as the direct way. It needs `mmap=0 tsched=0`: the driver plays only what is reported to it.
+  - Stereo is mixed to mono for the one loudspeaker. After two seconds without sound the amplifier goes off.
+- **Pivuan Player:** lists of music and videos, large buttons, 10 s back and on, a slider. A tap on a video fills the screen and turns it. mpv does the playing. Music goes on with the screen off.
+  1080p H.264 at 30 frames/s, drawn turned over the whole screen: no frame lost, processor 16 %, hottest sensor 43.8 degrees. The processor decodes, the graphics chip draws.
+- **The screen stays on during a video:** `phone-app` answers to `org.freedesktop.ScreenSaver`, which other players and browsers use too. Not when locked, and not in a call.
+- Found: mpv 0.40 never shows its embedded window if ours appears at the same moment (it takes our `MapNotify` for its own). The player shows its page first.
+- **TPG registered with the graphics kernel,** 8 minutes after a new search: signal 60 to 71 %, VoLTE registered. `tools/test-call-mic.sh` passes.
+
 ## 2026-12-30: graphics chip on: works
 Kernel: only `&gpu` switched on (its addresses and speeds in the G62 device tree are those of this phone's bootloader), then in two more builds the heat links below. Started from memory, three times.
 Firmware from this phone (`tools/make-radio-files.sh` packs it now). Before: `out/g51-devuan-before-gpu.img`.
@@ -22,7 +37,7 @@ Firmware from this phone (`tools/make-radio-files.sh` packs it now). Before: `ou
 - **Found: the chip was awake 30 % of the time with nothing moving.** JWM drew its clock three times a second, because it never stores the time drawn last. Fixed in our package
   (`packages/patches/jwm`, `2.4.6-2+oldphone2`): 3 to 4 %. With the screen off: 0 %.
 - Call sound in a pretend call: `tools/test-call-mic.sh` passes.
-- **Open:** a real call with this kernel. TPG was not found after these starts (weak signal at this spot, as before).
+- **Open:** a real call with this kernel. TPG was not found in the first minutes after these starts (weak signal at this spot, as before); later it was, see above.
 - The owner reports that Shut Down switched the phone off within a few seconds the day before (kernel `#24`).
 
 ## 2026-12-30: menu: back from a sub-menu, and taps beside it
