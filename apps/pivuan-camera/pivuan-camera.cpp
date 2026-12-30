@@ -4,10 +4,13 @@
 // what it sees has changed. The camera, its light and the microphone are off whenever this window cannot be seen. A call ends a
 // recording: the phone program has the microphone first (/usr/lib/old-phone/programs-sound).
 //
-// The sensor sits sideways in the phone. Photos are turned before they are saved; videos carry a note that they are to be shown turned.
+// The sensors sit sideways in the phone, the front one the other way round. Photos are turned before they are saved; videos carry a
+// note that they are to be shown turned. The front camera's picture is shown as in a mirror, but saved as others see it.
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -66,13 +69,14 @@ enum What { NOTHING, PREVIEW, TAKING, RECORDING, ENDING };   // what the pipelin
 
 static struct {
     GtkApplication *app;
-    GtkWidget *window, *picture, *take, *says, *last, *light, *modes[2];
+    GtkWidget *window, *picture, *take, *says, *last, *light, *side, *modes[2];
     GdkWindow *square = nullptr;   // around the point it focuses on, above the picture
     GstElement *pipe = nullptr;
     guint bus = 0, retry = 0, square_off = 0, ending = 0, says_off = 0;
     What what = NOTHING;
     Mode mode = PHOTO;
     int light_mode = 0;   // 0 off, 1 while a photo is taken, 2 on
+    bool front = false;   // the camera beside the screen
     bool seen = false, lit = true;
     bool shown = false, covered = false;   // it is not put away; something lies over all of it, such as the lock
     string file, last_file;
@@ -180,9 +184,23 @@ static string v4l_device(std::initializer_list<const char *> names) {
     return "";
 }
 
+// The sensors: the device tree says which way each one looks. libcamera calls them by their place in that tree.
+static struct Sensor { string device, name; } sensors[2];   // back, front
+
+static void find_sensors() {
+    for (int i = 0; i < 64; i++) {
+        string sys = "/sys/class/video4linux/v4l-subdev" + std::to_string(i) + "/device/of_node", way = read_line(sys + "/orientation");
+        char path[PATH_MAX];
+        if (way.size() != 4 || way[3] > 1 || !realpath(sys.c_str(), path)) continue;
+        string place = path;
+        size_t base = place.find("/base/");
+        if (base != string::npos) sensors[way[3] == 0] = {"/dev/v4l-subdev" + std::to_string(i), place.substr(base)};
+    }
+}
+
 // How much the sensor amplifies now, in its own steps of 1/32. 0: not known.
 static int sensor_gain() {
-    string device = v4l_device({"s5kjn1"});
+    string device = sensors[A.front].device;
     int fd = device.empty() ? -1 : open(device.c_str(), O_RDWR | O_CLOEXEC);
     v4l2_control c = {V4L2_CID_ANALOGUE_GAIN, 0};
     if (fd >= 0) { if (ioctl(fd, VIDIOC_G_CTRL, &c)) c.value = 0; close(fd); }
@@ -192,10 +210,12 @@ static int sensor_gain() {
 // The motor of the lens: 0 is far, 1023 near. While its device is open it has power and holds its place.
 static struct Lens {
     int fd = -1, at = -1;
+    bool woke = false;   // just switched on: it comes from its resting place, wherever that is
     void on() {
         if (fd >= 0) return;
         string device = v4l_device({"dw9719", "dw9800"});
         if (!device.empty()) fd = open(device.c_str(), O_RDWR | O_CLOEXEC);
+        woke = true;
         if (fd >= 0 && at >= 0) set(at);
     }
     void off() {
@@ -322,7 +342,8 @@ static void focus_frame(const GstVideoFrame &f, gint64 time) {
     }
     if (focus.next < focus.plan.size()) {
         if (focus.frames-- > 0) return;
-        bool far_away = abs(lens.at - focus.plan[focus.next]) > COARSE;   // a long way: it swings for a while
+        bool far_away = lens.woke || abs(lens.at - focus.plan[focus.next]) > COARSE;   // a long way: it swings for a while
+        lens.woke = false;
         lens.set(focus.plan[focus.next++]);
         focus.moves.push_back({g_get_monotonic_time() + (far_away ? 80000 : 0), lens.at});
         focus.frames = far_away ? 4 : 2;
@@ -462,7 +483,7 @@ static string exif() {
     return part + body;
 }
 
-struct Still { std::vector<dim::Bytes> frames; int width, height; bool calm; string file; GdkPixbuf *small = nullptr; string wrong; };
+struct Still { std::vector<dim::Bytes> frames; int width, height; bool calm, front; string file; GdkPixbuf *small = nullptr; string wrong; };
 
 static void set_last(GdkPixbuf *small, const string &file) {
     if (!A.window) return;
@@ -507,14 +528,15 @@ static void save_photo(Still *s) {   // in a thread of its own
     if (!s->frames.empty()) dim::merge(picture, s->frames, w, h);
     s->frames.clear(), s->frames.shrink_to_fit();
     if (s->calm) dim::calm_colours(picture, w, h);
-    // A quarter turn to the right, in blocks that fit the processor's cache.
+    // A quarter turn, to the right or (front) to the left, in blocks that fit the processor's cache.
+    const gssize across = s->front ? -gssize(h) * 3 : gssize(h) * 3;
     std::vector<guint8> rgb(size_t(w) * h * 3);
     dim::share((h + 31) / 32, [&](int from, int to) {
         for (int y0 = from * 32; y0 < to * 32; y0 += 32) for (int x0 = 0; x0 < w; x0 += 32)
             for (int y = y0; y < std::min(y0 + 32, h); y++) {
                 const guint8 *p = &picture[(size_t(y) * w + x0) * 4];
-                guint8 *o = &rgb[(size_t(x0) * h + size_t(h - 1 - y)) * 3];
-                for (int x = x0; x < std::min(x0 + 32, w); x++, p += 4, o += size_t(h) * 3) o[0] = p[0], o[1] = p[1], o[2] = p[2];
+                guint8 *o = &rgb[s->front ? (size_t(w - 1 - x0) * h + size_t(y)) * 3 : (size_t(x0) * h + size_t(h - 1 - y)) * 3];
+                for (int x = x0; x < std::min(x0 + 32, w); x++, p += 4, o += across) o[0] = p[0], o[1] = p[1], o[2] = p[2];
             }
     });
     dim::Bytes().swap(picture);
@@ -567,7 +589,7 @@ static GstFlowReturn on_still(GstAppSink *sink, gpointer) {
             if (++shot.frames >= 45 || (shot.frames >= 8 && shot.steady >= 3)) {
                 int gain = sensor_gain();
                 shot.wanted = gain >= 8 * 32 ? 4 : 1;
-                shot.still = new Still{{}, w, h, gain >= 3 * 32, shot.file, nullptr, ""};
+                shot.still = new Still{{}, w, h, gain >= 3 * 32, A.front, shot.file, nullptr, ""};
                 if (g_getenv("CAMERA_DEBUG")) g_message("photo after %d pictures, brightness %.1f, gain %.1f", shot.frames, sum, gain / 32.);
             }
         }
@@ -680,28 +702,37 @@ static bool start(const string &text, What what) {
     A.bus = gst_bus_add_watch(bus, on_bus, nullptr);
     gst_object_unref(bus);
     A.what = what;
-    lens.on();
+    if (A.front) lens.off();   // the front one has no motor
+    else lens.on();
     gst_element_set_state(A.pipe, GST_STATE_PLAYING);
     return true;
 }
 
-static string source(int width, int height, bool video = false) {
+// Widths whose lines are a multiple of 64 bytes go from the graphics chip to the screen without being copied.
+static string source(What what) {
     const char *other = g_getenv("CAMERA_SOURCE");   // for the test: a picture without a camera
-    // "short": 30 pictures a second also in dim light (the tuning file, s5kjn1.yaml).
-    return string(other ? other : video ? "libcamerasrc ae-exposure-mode=short" : "libcamerasrc") + " ! video/x-raw,format=RGBx,framerate=30/1,width=" + std::to_string(width) + ",height=" + std::to_string(height);
+    const string &name = sensors[A.front].name;
+    string text = other ? other : name.empty() ? "libcamerasrc" : "libcamerasrc camera-name=\"" + name + "\"";
+    const char *size = A.front ? "width=2080,height=1560" : "width=2032,height=1536";
+    if (what == TAKING) size = A.front ? "width=4192,height=3120" : "width=4064,height=3072";
+    else if (A.mode == VIDEO) {
+        size = "width=1920,height=1080";
+        if (!other) text += " ae-exposure-mode=short";   // 30 pictures a second also in dim light (the tuning files, s5kjn1.yaml and s5k3l6.yaml)
+    }
+    return text + " ! video/x-raw,format=RGBx,framerate=30/1," + size;
 }
 
 static string screen() {
     const char *other = g_getenv("CAMERA_SCREEN");
-    return string(" ! ") + (other ? other : "glimagesink name=screen rotate-method=clockwise sync=false");
+    // Front: a quarter turn to the left, then as in a mirror. Both together are a flip over one diagonal.
+    return string(" ! ") + (other ? other : "glimagesink name=screen sync=false rotate-method=") + (other ? "" : A.front ? "upper-right-diagonal" : "clockwise");
 }
 
 static void show_preview() {
     if (A.what != NOTHING || !A.seen || !A.lit) return;
     if (A.retry) g_source_remove(A.retry), A.retry = 0;
     light(A.light_mode == 2);
-    // Widths whose lines are a multiple of 64 bytes go from the graphics chip to the screen without being copied.
-    start((A.mode == PHOTO ? source(2032, 1536) : source(1920, 1080, true)) + " ! queue name=look max-size-buffers=2 leaky=downstream" + screen(), PREVIEW);
+    start(source(PREVIEW) + " ! queue name=look max-size-buffers=2 leaky=downstream" + screen(), PREVIEW);
 }
 
 static void take_photo() {
@@ -711,7 +742,7 @@ static void take_photo() {
     stop(true);
     light(A.light_mode > 0);
     shot = {0, 0, 0, 1, false, file, nullptr};
-    if (!start(source(4064, 3072) + " ! appsink name=still max-buffers=2 drop=true sync=false", TAKING)) return;
+    if (!start(source(TAKING) + " ! appsink name=still max-buffers=2 drop=true sync=false", TAKING)) return;
     A.saving++;
     g_application_hold(G_APPLICATION(A.app));   // until it is saved, also when the window is closed
     GstElement *sink = gst_bin_get_by_name(GST_BIN(A.pipe), "still");
@@ -730,11 +761,11 @@ static void start_recording() {
     sound_route("record");
     const char *mic = g_getenv("CAMERA_MICROPHONE");
     gchar *place = g_strescape(A.file.c_str(), nullptr);
-    string text = source(1920, 1080, true) + " ! queue name=look max-size-buffers=3 ! tee name=t"
+    string text = source(RECORDING) + " ! queue name=look max-size-buffers=3 ! tee name=t"
         " t. ! queue max-size-buffers=2 leaky=downstream" + screen() +
         " t. ! queue max-size-buffers=3 ! tonv12 ! queue max-size-buffers=6"
         " ! x264enc speed-preset=ultrafast threads=4 bframes=0 b-adapt=false rc-lookahead=0 bitrate=14000 key-int-max=30 ! video/x-h264,profile=baseline,stream-format=avc"
-        " ! taginject tags=\"image-orientation=(string)rotate-90\" ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0"
+        " ! taginject tags=\"image-orientation=(string)rotate-" + (A.front ? "270" : "90") + "\" ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0"
         " ! mp4mux name=file fragment-duration=1000 fragment-mode=first-moov-then-finalise ! filesink location=\"" + place + "\" " +
         (mic ? mic : "alsasrc device=hw:" + string(CARD) + ",1 provide-clock=false buffer-time=400000 latency-time=20000") +
         " ! queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0 ! audioconvert ! audioresample ! audio/x-raw,format=F32LE,rate=48000,channels=1"
@@ -877,6 +908,7 @@ static void press(GtkButton *, gpointer) {
 static void show_light() {
     static const char *const names[] = {"Light: off", "Light: photo", "Light: on"};
     gtk_button_set_label(GTK_BUTTON(A.light), names[A.light_mode]);
+    gtk_widget_set_sensitive(A.light, !A.front);   // it shines to the back
 }
 
 static void next_light(GtkButton *, gpointer) {
@@ -901,6 +933,16 @@ static void set_mode(GtkToggleButton *b, gpointer which) {
     else gtk_style_context_remove_class(c, "video");
     if (mode == VIDEO && A.light_mode == 1) A.light_mode = 0, show_light();
     stop(true);
+    show_preview();
+}
+
+static void other_side(GtkButton *, gpointer) {
+    A.touched = g_get_monotonic_time();
+    if (A.what != PREVIEW && A.what != NOTHING) return;   // first finish what it does
+    A.front = !A.front, A.light_mode = 0, A.tries = 0;
+    show_light();
+    gtk_button_set_label(GTK_BUTTON(A.side), A.front ? "Back" : "Front");
+    stop();
     show_preview();
 }
 
@@ -996,6 +1038,11 @@ static void build(GApplication *, gpointer) {
     gtk_widget_set_valign(A.last, GTK_ALIGN_CENTER), gtk_widget_set_valign(A.take, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(bottom), A.last, FALSE, FALSE, 20);
     gtk_box_set_center_widget(GTK_BOX(bottom), A.take);
+    A.side = gtk_button_new_with_label("Front");   // says where it goes
+    gtk_widget_set_size_request(A.side, 170, -1);
+    gtk_widget_set_valign(A.side, GTK_ALIGN_CENTER);
+    g_signal_connect(A.side, "clicked", G_CALLBACK(other_side), nullptr);
+    if (!sensors[0].name.empty() && !sensors[1].name.empty()) gtk_box_pack_end(GTK_BOX(bottom), A.side, FALSE, FALSE, 20);
     gtk_box_pack_start(GTK_BOX(all), bottom, FALSE, FALSE, 0);
 
     // Fully behind something (another program, the lock) or put away: the camera is off.
@@ -1050,6 +1097,8 @@ int main(int argc, char **argv) {
     g_set_application_name("Camera");
     gst_init(&argc, &argv);
     gst_element_register(nullptr, "tonv12", GST_RANK_NONE, to_nv12_get_type());
+    find_sensors();
+    A.front = sensors[0].name.empty() && !sensors[1].name.empty();
     A.app = gtk_application_new("org.pivuan.Camera", G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(A.app, "activate", G_CALLBACK(build), nullptr);
     for (int s : {SIGINT, SIGTERM, SIGHUP})

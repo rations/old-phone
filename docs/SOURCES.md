@@ -47,6 +47,7 @@ kernel, and write our own version of any script rather than publishing a copy.
 | JWM, with our fixes for taps and the clock | Devuan's source package `jwm` 2.4.6-2 and `packages/patches/jwm` |
 | jgmenu, with our fix for taps | Devuan's source package `jgmenu` 4.5.0-1 and `packages/patches/jgmenu` |
 | libcamera, with this phone's sensor and fixes | Debian's source package `libcamera` 0.8.0-4~bpo13+1 and `packages/patches/libcamera` |
+| Front camera S5K3L6, half size and names of registers | `drivers/media/i2c/s5k3l6xx.c` in source.puri.sm/Librem5/linux, branch `pureos/byzantium`, read 2026-12-30; GPL-2.0 |
 | Our own Devuan, XLibre and keyboard packaging | [Pivuan](https://github.com/rations/pivuan) and its [build repository](https://github.com/rations/build) |
 
 ## Small files kept in this project

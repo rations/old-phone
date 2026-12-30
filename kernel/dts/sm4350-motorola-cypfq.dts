@@ -7,7 +7,7 @@
  * stock kernel, and the reserved pins from Motorola's kernel source.
  *
  * So far: screen, USB device mode, keys, crash log, the microSD slot, touch, battery and
- * charging, the modem, sound, Wi-Fi, the graphics chip and the main camera. Everything else stays
+ * charging, the modem, sound, Wi-Fi, the graphics chip, the main and the front camera. Everything else stays
  * off until it is added and tested, one part at a time. The internal storage (UFS) is off on
  * purpose, so nothing here can write to it.
  */
@@ -324,9 +324,19 @@
 		vin1-supply = <&pm6125_s6>;
 
 		regulators {
+			cam_front_core: ldo1 {
+				regulator-min-microvolt = <1050000>;
+				regulator-max-microvolt = <1050000>;
+			};
+
 			cam_main_core: ldo2 {
 				regulator-min-microvolt = <1050000>;
 				regulator-max-microvolt = <1050000>;
+			};
+
+			cam_front_analog: ldo3 {
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
 			};
 
 			cam_main_analog: ldo4 {
@@ -407,6 +417,41 @@
 	};
 };
 
+/* Front camera: Samsung S5K3L6, 13 megapixels. Bus, pins, clock, receiver and turn as in the stock device tree. */
+&cci1 {
+	status = "okay";
+};
+
+&cci1_i2c0 {
+	camera@10 {
+		compatible = "samsung,s5k3l6";
+		reg = <0x10>;
+
+		vddd-supply = <&cam_front_core>;
+		vdda-supply = <&cam_front_analog>;
+		vddio-supply = <&cam_io>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK3_CLK>;
+		assigned-clocks = <&gcc GCC_CAMSS_MCLK3_CLK>;
+		assigned-clock-rates = <24000000>;
+
+		reset-gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&cam_mclk3_default &cam_front_reset>;
+		pinctrl-names = "default";
+
+		orientation = <0>; /* on the front */
+		rotation = <270>;
+
+		port {
+			cam_front_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <576000000>;
+				remote-endpoint = <&csiphy3_in>;
+			};
+		};
+	};
+};
+
 &camss {
 	status = "okay";
 
@@ -416,6 +461,14 @@
 				data-lanes = <0 1 2 3>;
 				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
 				remote-endpoint = <&cam_main_out>;
+			};
+		};
+
+		port@3 {
+			csiphy3_in: endpoint {
+				data-lanes = <0 1 2 3>;
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				remote-endpoint = <&cam_front_out>;
 			};
 		};
 	};
@@ -779,6 +832,13 @@
 		gpios = <58 GPIO_ACTIVE_HIGH>;
 		output-high;
 		line-name = "speaker-reset-n";
+	};
+
+	cam_front_reset: cam-front-reset-state {
+		pins = "gpio34";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
 	};
 
 	cam_main_reset: cam-main-reset-state {

@@ -5,6 +5,19 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: front camera: works
+Kernel `#37`, started from memory. Before: `out/g51-devuan-before-front.img`. New: our own driver for the S5K3L6 (`0017`), one line in the receiver (`0018`), libcamera `+oldphone2`, `pivuan-camera` 1.1.
+Mainline has no driver for this sensor. The full size, the start values and the pins are from this phone's stock settings, the values for the half size from Purism's GPL driver for the Librem 5.
+- **Works:** photos of 3120 x 4192 dots, video of 1920 x 1080 at 30 frames/s with sound. A button changes between the front and the back. The preview is as in a mirror; photos and videos are as others see it.
+- **It answered at the first start but sent no picture.** The sensor's own counter showed 30 frames/s, so the fault was in the receiver: the field that picks one of four was two bits wide, and the fourth became 0.
+  Motorola's driver has three bits.
+- **Red and blue are not swapped:** with the phone's own screen as the lamp, blue raised the blue channel against the red one by 3 %, and red lowered it by 1 %.
+- **25 frames/s in a dim corner:** once the gain of the sensor was used up (16), libcamera let the exposure grow past the limit of the video mode. Fixed in our package. The main camera reaches 64 and had hidden this.
+- **Focus of the main camera:** the first search after the start could begin before the lens had come from its resting place, and then miss the fine steps. Fixed.
+- The light at the back cannot be switched on while the front camera is in use. The front camera has no light and no focus motor.
+- Tests: `tools/test-camera.sh` now has 18 checks and passes, as do `test-call-mic.sh`, `test-rootfs.sh`, `test-card-start.sh` and `test-desktop.sh`.
+- **Open:** faces and daylight; whether the picture is the right way up with the phone held upright (it follows the stock settings). White surfaces are up to 10 % too red towards one edge in this room.
+
 ## 2026-12-30: main camera, with Pivuan Camera: works
 Kernel `#35`, started from memory. One block at a time: supplies (WL2864C), sensor (S5KJN1), focus motor (DW9800K, driver `dw9719`), light (AW36514). Before: `out/g51-devuan-before-camera.img`.
 Pins, supplies and start values are from this phone's own device tree and stock settings. New packages: libcamera 0.8.0 with three patches, `pivuan-camera` 1.0 (`apps/pivuan-camera`).
@@ -20,7 +33,7 @@ Pins, supplies and start values are from this phone's own device tree and stock 
 - **Calls come first:** a call or the bell ends a recording, and the microphone is let go before the call sound opens. Tried with a pretend call, not a real one. `tools/test-call-mic.sh` still passes.
 - The camera, microphone and light go off when the window is hidden or closed or the screen goes dark; a small guard switches the light off even if the program dies.
 - Tests: `tools/test-camera.sh` on the phone, 15 checks. `test-rootfs.sh`, `test-card-start.sh`, `test-desktop.sh` with the new card image.
-- **Open:** daylight, far views, a real call while filming. A photo taken with the phone held sideways comes out turned, as the motion sensor is not used. Front, wide and macro cameras have no driver yet.
+- **Open:** daylight, far views, a real call while filming. A photo taken with the phone held sideways comes out turned, as the motion sensor is not used. Front, wide and macro cameras have no driver yet (the front one came later, see above).
 
 ## 2026-12-30: web browser (Brave Origin)
 Same kernel. `brave-origin` 1.101.68 for arm64, installed on the phone over Wi-Fi with `curl -fsS https://dl.brave.com/install.sh | FLAVOR=origin sh` (the script was read first). It adds Brave's signed apt

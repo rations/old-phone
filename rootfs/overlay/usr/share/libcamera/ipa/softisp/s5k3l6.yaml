@@ -1,0 +1,58 @@
+# How libcamera turns the data of this phone's front camera (Samsung S5K3L6) into colours and brightness.
+# The colour matrices and the lens shading are this phone's own, from its stock settings; the shading is fitted to libcamera's formula.
+# Exposure times are whole flashes of 50 Hz mains light (10 ms), so that lamps do not make stripes.
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+  - Lsc:
+      type: "polynomial"
+      sets:
+        - ct: 2850
+          r: { cx: 0.51, cy: 0.51, k0: 3.172, k1: 0.148, k2: -4.489, k3: 3.300, k4: 0.0 }
+          g: { cx: 0.51, cy: 0.50, k0: 2.358, k1: -0.951, k2: -1.251, k3: 1.362, k4: 0.0 }
+          b: { cx: 0.51, cy: 0.50, k0: 2.152, k1: -0.290, k2: -2.011, k3: 1.580, k4: 0.0 }
+        - ct: 4000
+          r: { cx: 0.51, cy: 0.52, k0: 2.313, k1: -0.812, k2: -1.440, k3: 1.493, k4: 0.0 }
+          g: { cx: 0.51, cy: 0.51, k0: 2.169, k1: -0.920, k2: -1.064, k3: 1.252, k4: 0.0 }
+          b: { cx: 0.51, cy: 0.51, k0: 1.768, k1: 0.002, k2: -2.007, k3: 1.521, k4: 0.0 }
+        - ct: 6500
+          r: { cx: 0.51, cy: 0.52, k0: 2.947, k1: -0.405, k2: -3.318, k3: 2.731, k4: 0.0 }
+          g: { cx: 0.51, cy: 0.52, k0: 2.257, k1: -0.787, k2: -1.527, k3: 1.570, k4: 0.0 }
+          b: { cx: 0.51, cy: 0.52, k0: 1.933, k1: 0.039, k2: -2.484, k3: 1.900, k4: 0.0 }
+  - Ccm:
+      ccms:
+        - ct: 2250
+          ccm: [ 1.683, -0.637, -0.046, -0.447, 1.210, 0.238, -0.373, -0.887, 2.260 ]
+        - ct: 2850
+          ccm: [ 1.578, -0.633, 0.055, -0.335, 1.171, 0.164, -0.148, -0.824, 1.973 ]
+        - ct: 3900
+          ccm: [ 1.423, -0.630, 0.206, -0.261, 1.281, -0.021, 0.007, -0.702, 1.695 ]
+        - ct: 6500
+          ccm: [ 1.690, -0.574, -0.116, -0.194, 1.327, -0.132, 0.025, -0.734, 1.709 ]
+  - Adjust:
+  - Agc:
+      # Measured before the shading is corrected, which adds a third.
+      relativeLuminanceTarget: 0.12
+      AeConstraintMode:
+        Normal:
+          lower:
+            qLo: 0.98
+            qHi: 1.0
+            yTarget: 0.4
+          upper:
+            qLo: 0.98
+            qHi: 1.0
+            yTarget: 0.85
+      AeExposureMode:
+        Normal:
+          exposureTime: [ 10000, 20000, 30000, 40000 ]
+          gain: [ 2.0, 4.0, 8.0, 16.0 ]
+        # For video: 30 pictures a second, also in dim light.
+        Short:
+          exposureTime: [ 10000, 20000, 30000 ]
+          gain: [ 2.0, 4.0, 16.0 ]
+...

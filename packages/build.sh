@@ -10,7 +10,7 @@
 #   player           Pivuan Player (apps/pivuan-player): music and videos
 #   camera           Pivuan Camera (apps/pivuan-camera): photos and videos
 #   modemmanager     Debian's, with the fixes in packages/patches/modemmanager
-#   libcamera        Debian's 0.8 from backports, with this phone's camera sensor added, and only the parts for it
+#   libcamera        Debian's 0.8 from backports, with this phone's camera sensors added, and only the parts for it
 # The sources are in ~/third_party, or $THIRD_PARTY (docs/SOURCES.md). The tools live in out/build-root, made on the first run.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -70,7 +70,7 @@ for p in "${want[@]}"; do
         build='install -D -m 755 pivuan-player pkg/usr/bin/pivuan-player && install -D -m 644 pivuan-player.desktop pkg/usr/share/applications/pivuan-player.desktop' ;;
     camera)
         cp "$root"/apps/pivuan-camera/* "$w/"
-        name=pivuan-camera version=1.0 depends='libc6, libstdc++6, libgtk-3-0t64, libx11-6, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-libcamera (>= 0.8), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-gl, gstreamer1.0-alsa, gstreamer1.0-plugins-ugly, gstreamer1.0-libav'
+        name=pivuan-camera version=1.1 depends='libc6, libstdc++6, libgtk-3-0t64, libx11-6, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-libcamera (>= 0.8), gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-gl, gstreamer1.0-alsa, gstreamer1.0-plugins-ugly, gstreamer1.0-libav'
         text='Photos and videos on a phone, with buttons for a finger'
         inside 'apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev' >"$out/$p.log" 2>&1
         build='mkdir -p pkg/usr/bin && g++ -std=c++17 -O3 -Wall -Wextra -o pkg/usr/bin/pivuan-camera pivuan-camera.cpp $(pkgconf --cflags --libs gtk+-3.0 gio-unix-2.0 gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 x11) && strip pkg/usr/bin/pivuan-camera && install -D -m 644 pivuan-camera.desktop pkg/usr/share/applications/pivuan-camera.desktop && install -D -m 644 pivuan-camera.svg pkg/usr/share/icons/hicolor/scalable/apps/pivuan-camera.svg' ;;
@@ -126,7 +126,7 @@ for p in "${want[@]}"; do
         tar -C "$w" --strip-components=1 -xf "$src/libcamera_0.8.0.orig.tar.gz"
         tar -C "$w" -xf "$src/libcamera_0.8.0-4~bpo13+1.debian.tar.xz"
         for f in "$root"/packages/patches/libcamera/*.patch; do cp "$f" "$w/debian/patches/"; echo "${f##*/}" >>"$w/debian/patches/series"; done
-        { printf 'libcamera (0.8.0-4~bpo13+1+oldphone1) excalibur; urgency=medium\n\n  * Samsung S5KJN1, and only the parts for this phone.\n\n -- old-phone <old-phone@localhost>  Wed, 30 Dec 2026 00:00:00 +0000\n\n'
+        { printf 'libcamera (0.8.0-4~bpo13+1+oldphone2) excalibur; urgency=medium\n\n  * Samsung S5KJN1 and S5K3L6, and only the parts for this phone.\n\n -- old-phone <old-phone@localhost>  Wed, 30 Dec 2026 00:00:00 +0000\n\n'
           cat "$w/debian/changelog"; } >"$w/cl" && mv "$w/cl" "$w/debian/changelog"
         # No Qt program, Python module, manuals or tests, and only the camera path of this chip.
         python3 -I - "$w/debian/control" <<'PY'
@@ -142,7 +142,7 @@ PY
                 cd /build/libcamera && QUILT_PATCHES=debian/patches quilt push -a && DEB_BUILD_OPTIONS="nocheck nodoc parallel='"$(nproc)"'" DEB_BUILD_PROFILES="nocheck nodoc" dpkg-buildpackage -b -d -uc -us' >"$out/$p.log" 2>&1 ||
             { tail -30 "$out/$p.log"; exit 1; }
         rm -f "$out"/{libcamera,gstreamer1.0-libcamera}*.deb
-        cp "$chroot"/build/{libcamera0.8,libcamera-ipa,libcamera-tools,libcamera-v4l2,gstreamer1.0-libcamera}_0.8.0-4~bpo13+1+oldphone1_arm64.deb "$out/"
+        cp "$chroot"/build/{libcamera0.8,libcamera-ipa,libcamera-tools,libcamera-v4l2,gstreamer1.0-libcamera}_0.8.0-4~bpo13+1+oldphone2_arm64.deb "$out/"
         continue ;;
     *) echo "Unknown package: $p" >&2; exit 2 ;;
     esac

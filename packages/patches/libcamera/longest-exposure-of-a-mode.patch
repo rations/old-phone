@@ -1,0 +1,21 @@
+Description: The longest exposure of a mode is a limit
+ Once the sensor's gain was used up, the exposure grew past the last step of the
+ mode, to the longest that the sensor allows. In dim light a mode for 30 pictures
+ a second then gave 25, and lamps made stripes.
+Author: old-phone
+Forwarded: no
+
+--- a/src/ipa/libipa/exposure_mode_helper.cpp
++++ b/src/ipa/libipa/exposure_mode_helper.cpp
+@@ -279,7 +279,10 @@
+ 	 * stages to use then the default stageGain of 1.0 is used so that
+ 	 * exposure time is maxed before gain is touched at all.
+ 	 */
+-	exposureTime = clampExposureTime(exposure / stageGain, &quantGain);
++	exposureTime = exposure / stageGain;
++	if (!exposureTimes_.empty())
++		exposureTime = std::min(exposureTime, exposureTimes_.back());
++	exposureTime = clampExposureTime(exposureTime, &quantGain);
+ 	gain = clampGain(exposure / exposureTime, &quantGain2);
+ 	quantGain *= quantGain2;
+ 

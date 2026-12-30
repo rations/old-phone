@@ -23,7 +23,7 @@ Tested on one Moto G51 5G (XT2171-2, codename `cypfq`) with a TPG SIM in Austral
 | Desktop | Files (pcmanfm), pictures (Viewnior), screenshots with the power and volume down keys; Pivuan's splash at start and restart; Wi-Fi, signal and battery icons |
 | Web browser | Brave Origin, from its makers' repository, drawn by the graphics chip. One finger scrolls; the keyboard comes up by itself |
 | Music and videos | [Pivuan Player](apps/pivuan-player/pivuan-player), with mpv. A call or the bell silences all other programs, and they play on afterwards |
-| Camera | Main camera: photos, video with sound, focus, light, with [Pivuan Camera](apps/pivuan-camera/pivuan-camera.cpp). Front, wide and macro cameras: not there yet |
+| Camera | Main and front camera: photos and video with sound, with [Pivuan Camera](apps/pivuan-camera/pivuan-camera.cpp); focus and light at the back. Wide and macro cameras: not there yet |
 | Battery | Readings work. Charging works but has only been watched for short times, and is off after each start |
 | Graphics chip | Works (Adreno 619, OpenGL 4.6), up to 650 MHz |
 | Sleep (suspend) | Not there yet, so the battery does not last long |

@@ -53,7 +53,7 @@ check 'our ModemManager, rmtfs, 81voltd'  '[ $(dpkg-query -W -f "\${db:Status-Ab
 check 'programs find their libraries'     '! ldd /usr/lib/old-phone/rmtfs /usr/bin/81voltd /usr/sbin/ModemManager /usr/bin/qmicli | grep "not found"'
 check 'the bell does not wait for PulseAudio' '[ ! -e /etc/alsa/conf.d/99-pulse.conf ] && [ -e /etc/alsa/99-pulse.conf.off ] && ! grep -rl conf_pulse_hook /etc/alsa/conf.d /etc/asound.conf'
 check 'PulseAudio, mpv and the player'     'command -v pulseaudio pactl mpv pivuan-player && python3 -c "import gi; gi.require_version(\"Gtk\", \"3.0\")"'
-check 'the camera and its parts'           'l=/usr/bin/pivuan-camera; for p in libcamera x264 libav alsa opengl isomp4 audiofx; do l="$l $(echo /usr/lib/*/gstreamer-1.0/libgst$p.so)"; done; ! ldd $l 2>&1 | grep "not found\|No such" && [ -s /usr/share/libcamera/ipa/softisp/s5kjn1.yaml ]'
+check 'the camera and its parts'           'l=/usr/bin/pivuan-camera; for p in libcamera x264 libav alsa opengl isomp4 audiofx; do l="$l $(echo /usr/lib/*/gstreamer-1.0/libgst$p.so)"; done; ! ldd $l 2>&1 | grep "not found\|No such" && [ -s /usr/share/libcamera/ipa/softisp/s5kjn1.yaml ] && [ -s /usr/share/libcamera/ipa/softisp/s5k3l6.yaml ]'
 check 'rmtfs has no way to write'         '! grep -q by-partlabel /usr/lib/old-phone/rmtfs'
 check 'the modem waits to be started'     'service old-phone-modem start && ! pidof rmtfs tqftpserv ModemManager 81voltd'
 # Before ModemManager runs: here the cable's other end is this same machine, and ModemManager talks to every serial port.

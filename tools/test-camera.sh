@@ -11,6 +11,7 @@ owner() {   # as the owner, in the desktop
 start() { owner 'setsid pivuan-camera >/dev/null 2>&1 </dev/null &'; sleep 4; }
 end() { pkill -x pivuan-camera; sleep 2; }
 sensor() { cat /sys/bus/i2c/devices/*-0056/power/runtime_status; }
+front() { cat /sys/bus/i2c/devices/*-0010/power/runtime_status; }
 mic() { head -n 1 $card/pcm1c/sub0/status; }
 new() { find "$home/$1" -name "$2" -newer /run/camera-test -size +20k 2>/dev/null; }
 check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; fi; }
@@ -22,6 +23,12 @@ check 'the window opens and the camera runs'      '[ "$(sensor)" = active ]'
 touch 540,2190; sleep 6
 check 'a photo is saved'                          '[ "$(new Pictures "IMG_*.jpg" | wc -l)" = 1 ]'
 check 'the preview is back'                       '[ "$(sensor)" = active ]'
+touch 950,2190; sleep 4
+check 'the front camera instead of the other'     '[ "$(front)/$(sensor)" = active/suspended ]'
+touch 940,170 540,2190; sleep 7
+check 'a photo with it, and no light to the back' '[ "$(cat "$light")/$(new Pictures "IMG_*.jpg" | wc -l)" = 0/2 ]'
+touch 950,2190; sleep 4
+check 'back again'                                '[ "$(front)/$(sensor)" = suspended/active ]'
 touch 360,170; sleep 3; touch 540,2190; sleep 4
 check 'a video records with sound'                'mic | grep -q RUNNING'
 owner '/usr/lib/old-phone/programs-sound off'
@@ -32,7 +39,7 @@ check 'no recording during a call'                'mic | grep -q closed && [ "$(
 owner '/usr/lib/old-phone/programs-sound on'; sleep 1
 touch 940,170; sleep 1; check 'the light goes on' '[ "$(cat "$light")" -gt 0 ]'
 touch 540,2190; sleep 3; touch power; sleep 2
-check 'dark screen: video saved, all off'         '[ "$(sensor)/$(cat "$light")" = suspended/0 ] && mic | grep -q closed && [ "$(new Videos "VID_*.mp4" | wc -l)" = 2 ]'
+check 'dark screen: video saved, all off'         '[ "$(sensor)/$(front)/$(cat "$light")" = suspended/suspended/0 ] && mic | grep -q closed && [ "$(new Videos "VID_*.mp4" | wc -l)" = 2 ]'
 touch wake; sleep 3
 check 'lit again: the camera, not the light'      '[ "$(sensor)/$(cat "$light")" = active/0 ]'
 owner 'setsid lxterminal >/dev/null 2>&1 &'; sleep 5
