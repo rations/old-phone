@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- A camera, drawn at an angle with thick outlines to go with the Pivuan icons. -->
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eeeeee"/><stop offset="1" stop-color="#a9aaac"/></linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8c8c8e"/><stop offset="1" stop-color="#5d5d60"/></linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d4d4d6"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b5fae"/><stop offset=".55" stop-color="#1a1c4d"/><stop offset="1" stop-color="#0c0d28"/></linearGradient>
+  </defs>
+  <path d="M47 58 L63 44 L58 40 L46 52 Z" fill="#000" opacity=".3"/>
+  <path d="M5 19 L16 9 L22 11.5 L26 7 L38 11 L38 16.500 L59 24 L59 45 L47 58 L5 41 Z" fill="#000" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M5 19 L16 9 L59 24 L47 35.500 Z" fill="url(#top)"/>
+  <path d="M19 16 L26 7.500 L38 11.500 L38 18.500 L31 24 L19 20 Z" fill="#c2c3c5"/>
+  <path d="M19 16 L26 7.500 L38 11.500 L31 20 Z" fill="#f4f4f4"/>
+  <path d="M5 19 L47 35.500 L47 58 L5 41 Z" fill="url(#front)"/>
+  <path d="M47 35.500 L59 24 L59 45 L47 58 Z" fill="url(#side)"/>
+  <path d="M8.500 23.500 L16 26.500 L16 30.500 L8.500 27.500 Z" fill="#ffffff" stroke="#777" stroke-width=".8"/>
+  <path d="M42 21.500 L47.500 23.400 L50 21 L44.500 19 Z" fill="#d8433b" stroke="#000" stroke-width="1"/>
+  <g transform="translate(29.500 39.500) skewY(21)">
+    <ellipse rx="12" ry="12.500" fill="#000"/>
+    <ellipse rx="10" ry="10.500" fill="#6d6e72"/>
+    <ellipse rx="7.800" ry="8.200" fill="url(#glass)"/>
+    <ellipse cx="-3" cy="-3.500" rx="2" ry="1.700" fill="#fff"/>
+    <path d="M1 5.500 Q5 4.500 5.500 .5 Q6.500 6 1 5.500 Z" fill="#fff" opacity=".8"/>
+  </g>
+</svg>

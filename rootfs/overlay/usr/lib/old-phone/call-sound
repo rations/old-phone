@@ -6,6 +6,7 @@
 #   call-sound off                   no call: what programs play goes to the loudspeaker
 #   call-sound earpiece | speaker | off volume     only the volume
 #   call-sound earpiece | speaker tone | quiet     during a call: what Linux plays is heard as well, or not (the tone while it rings there)
+#   call-sound record | record-end   no call: the microphone for a program (hw:MotorolaG51,1), and off again (Pivuan Camera)
 # The volumes, 0 to 100: EARPIECE and SPEAKER (calls), SYSTEM (programs, ringing).
 # TEST=1: the same for sound that Linux plays and records itself (hw:MotorolaG51,0 and ,1), without a call.
 card=MotorolaG51 q6voiced=
@@ -40,8 +41,8 @@ $bottom ADC1 Switch
 INP3 ADC2 MUX
 $top ADC2_MIXER Switch
 $top ADC2 Switch
-12 ADC1 Volume
-12 ADC2 Volume
+${gain:-12} ADC1 Volume
+${gain:-12} ADC2 Volume
 84 TX_DEC0 Volume
 $remover VoiceMMode1 TX Topology
 $(((bottom + top) * voice)) VoiceMMode1 Capture Mixer TX_CODEC_DMA_TX_3
@@ -89,6 +90,8 @@ case $1-$2 in
     speaker-tone | speaker-quiet) echo "$tone SEC_MI2S_RX Audio Mixer MultiMedia1" | set_all ;;
     earpiece-) pause; speaker 0 0 "$speaker_volume"; earpiece 1; microphone bottom ;;
     speaker-) pause; earpiece 0; speaker $voice $own "$speaker_volume"; microphone top ;;
+    record-) voice=0 own=1 gain=20; microphone top ;;    # voices are further away than in a call
+    record-end-) microphone none ;;
     off-) pause; earpiece 0; microphone none; speaker 0 1 "$system_volume" ;;
-    *) echo "Usage: $0 earpiece|speaker|off [volume|tone|quiet]" >&2; exit 2 ;;
+    *) echo "Usage: $0 earpiece|speaker|off [volume|tone|quiet], or $0 record|record-end" >&2; exit 2 ;;
 esac

@@ -1,0 +1,384 @@
+media: qcom: camss: SM4350: right line length, no measuring aids
+
+The patch for the Moto G62 fills every buffer with a pattern, looks at each byte again when it comes back, and writes
+parts of the picture into the log. That costs most of the frame rate, and pictures do not belong in a log. The changes
+that make the receiver work stay. Its writes to the system NoC go as well; its notes say that they changed nothing.
+
+The chip pads a line to 8 bytes, not 16. With 4080 or 1920 pixels that is the same, with 2040 it is not.
+
+--- a/drivers/media/platform/qcom/camss/camss-video.c
++++ b/drivers/media/platform/qcom/camss/camss-video.c
+@@ -7,7 +7,6 @@
+  * Copyright (c) 2013-2015, The Linux Foundation. All rights reserved.
+  * Copyright (C) 2015-2018 Linaro Ltd.
+  */
+-#include <linux/dma-mapping.h>
+ #include <linux/slab.h>
+ #include <media/media-entity.h>
+ #include <media/v4l2-dev.h>
+@@ -194,46 +193,9 @@
+ 
+ 	vbuf->field = V4L2_FIELD_NONE;
+ 
+-	/* rhodec debug: poison the buffer so buf_finish can see what the TFE wrote */
+-	{
+-		void *va = vb2_plane_vaddr(vb, 0);
+-		struct sg_table *sgt = vb2_dma_sg_plane_desc(vb, 0);
+-
+-		if (va && sgt) {
+-			memset(va, 0xa5, vb2_plane_size(vb, 0));
+-			dma_sync_sgtable_for_device(video->camss->dev, sgt, DMA_TO_DEVICE);
+-		}
+-	}
+-
+ 	return 0;
+ }
+ 
+-static void video_buf_finish(struct vb2_buffer *vb)
+-{
+-	struct camss_video *video = vb2_get_drv_priv(vb->vb2_queue);
+-	struct sg_table *sgt = vb2_dma_sg_plane_desc(vb, 0);
+-	unsigned long size = vb2_plane_size(vb, 0), i, changed = 0, first = ~0UL, last = 0;
+-	u8 *va = vb2_plane_vaddr(vb, 0);
+-
+-	if (!va || !sgt)
+-		return;
+-	dma_sync_sgtable_for_cpu(video->camss->dev, sgt, DMA_FROM_DEVICE);
+-	for (i = 0; i < size; i++) {
+-		if (va[i] != 0xa5) {
+-			changed++;
+-			if (first == ~0UL)
+-				first = i;
+-			last = i;
+-		}
+-	}
+-	dev_info(video->camss->dev,
+-		 "rhodec-cam buf %u state %d: %lu/%lu bytes written, first %#lx last %#lx\n",
+-		 vb->index, vb->state, changed, size, first, last);
+-	if (changed)
+-		print_hex_dump(KERN_INFO, "rhodec-cam data: ", DUMP_PREFIX_OFFSET, 16, 1,
+-			       va + first, min(64UL, size - first), false);
+-}
+-
+ static void video_buf_queue(struct vb2_buffer *vb)
+ {
+ 	struct vb2_v4l2_buffer *vbuf = to_vb2_v4l2_buffer(vb);
+@@ -382,7 +344,6 @@
+ 	.queue_setup     = video_queue_setup,
+ 	.buf_init        = video_buf_init,
+ 	.buf_prepare     = video_buf_prepare,
+-	.buf_finish      = video_buf_finish,
+ 	.buf_queue       = video_buf_queue,
+ 	.prepare_streaming = video_prepare_streaming,
+ 	.start_streaming = video_start_streaming,
+--- a/drivers/media/platform/qcom/camss/camss-vfe-340.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe-340.c
+@@ -29,11 +29,10 @@
+ #define TFE_IRQ_CLEAR_0					(0x040)
+ 
+ #define TFE_IRQ_STATUS_0				(0x04c)
+-/* rhodec debug: full top IRQ set as used by the downstream TFE530 driver */
++/* the error bits that the stock TFE530 driver watches */
+ #define TFE_IRQ_CLEAR(n)				(0x040 + (n) * 4)
+ #define TFE_IRQ_STATUS(n)				(0x04c + (n) * 4)
+ #define		TFE_IRQ_MASK_0_ERRORS		0x000f0f00
+-#define		TFE_IRQ_MASK_1_RDI_SOF_EOF	0x00003330
+ #define		TFE_IRQ_MASK_2_ERRORS		0x0000003f
+ #define TFE_VIOLATION_STATUS				(0x070)
+ 
+@@ -59,12 +58,7 @@
+ #define TFE_BUS_OVERFLOW_STATUS				BUS_REG(0x68)
+ #define TFE_BUS_IMAGE_SZ_VIOLATION_STATUS		BUS_REG(0x70)
+ #define TFE_BUS_IRQ_STATUS_1				BUS_REG(0x2c)
+-#define TFE_BUS_DEBUG_STATUS_TOP			BUS_REG(0xd8)
+ #define TFE_BUS_BW_LIMIT(c)				BUS_REG(0x21c + (c) * 0x100)
+-/* rhodec debug: per-client status, decoded as in downstream cam_tfe_bus.c */
+-#define TFE_BUS_ADDR_STATUS(c, n)			BUS_REG(0x268 + (c) * 0x100 + (n) * 4)
+-#define TFE_BUS_DEBUG_STATUS(c, n)			BUS_REG(0x27c + (c) * 0x100 + (n) * 4)
+-
+ #define TFE_BUS_CLIENT_CFG(c)				BUS_REG(0x200 + (c) * 0x100)
+ #define		TFE_BUS_CLIENT_CFG_EN		BIT(0)
+ #define		TFE_BUS_CLIENT_CFG_AUTORECOVER	BIT(4)
+@@ -194,60 +188,22 @@
+ 	writel(TFE_GLOBAL_RESET_CMD_CORE, vfe->base + TFE_GLOBAL_RESET_CMD);
+ }
+ 
+-static void rhodec_dump_camnoc(struct vfe_device *vfe);
+-
+ static irqreturn_t vfe_isr(int irq, void *dev)
+ {
+ 	struct vfe_device *vfe = dev;
+-	u32 status;
++	u32 status, st2;
+ 	int i;
+ 
+-	u32 st1, st2;
+-	static unsigned int sof[3], eof[3];
+-
+ 	status = readl_relaxed(vfe->base + TFE_IRQ_STATUS_0);
+-	st1 = readl_relaxed(vfe->base + TFE_IRQ_STATUS(1));
+ 	st2 = readl_relaxed(vfe->base + TFE_IRQ_STATUS(2));
+ 	writel_relaxed(status, vfe->base + TFE_IRQ_CLEAR_0);
+-	writel_relaxed(st1, vfe->base + TFE_IRQ_CLEAR(1));
+ 	writel_relaxed(st2, vfe->base + TFE_IRQ_CLEAR(2));
+ 	writel_relaxed(TFE_IRQ_CMD_CLEAR, vfe->base + TFE_IRQ_CMD);
+ 
+-	for (i = 0; i < 3; i++) {
+-		if (st1 & BIT(4 + 4 * i))
+-			sof[i]++;
+-		if (st1 & BIT(5 + 4 * i))
+-			eof[i]++;
+-	}
++	/* Also when it stops in the middle of a frame. Lost frames are reported by the bus, below. */
+ 	if ((status & TFE_IRQ_MASK_0_ERRORS) || (st2 & TFE_IRQ_MASK_2_ERRORS))
+-		dev_err_ratelimited(vfe->camss->dev,
+-			"rhodec-cam VFE%u err: st0 %#x st1 %#x st2 %#x top_viol %#x bus1 %#x bus_viol %#x img_viol %#x dbg %#x\n",
+-			vfe->id, status, st1, st2,
+-			readl_relaxed(vfe->base + TFE_VIOLATION_STATUS),
+-			readl_relaxed(vfe->base + TFE_BUS_IRQ_STATUS_1),
+-			readl_relaxed(vfe->base + TFE_BUS_VIOLATION_STATUS),
+-			readl_relaxed(vfe->base + TFE_BUS_IMAGE_SZ_VIOLATION_STATUS),
+-			readl_relaxed(vfe->base + TFE_BUS_DEBUG_STATUS_TOP));
+-	/* rhodec debug: write progress of the RDI clients at every RDI SOF */
+-	if (st1 & (BIT(4) | BIT(8) | BIT(12))) {
+-		int c;
+-
+-		for (c = TFE_CLI_RDI0; c <= TFE_CLI_RDI2; c++) {
+-			if (!(readl_relaxed(vfe->base + TFE_BUS_CLIENT_CFG(c)) & TFE_BUS_CLIENT_CFG_EN))
+-				continue;
+-			dev_info_ratelimited(vfe->camss->dev,
+-				"rhodec-cam VFE%u WM%d sof %u: cur %#x last_consumed %#x last_frame %#x fifo %#x\n",
+-				vfe->id, c, sof[0] + sof[1] + sof[2],
+-				readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 3)),
+-				readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 0)),
+-				readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 1)),
+-				readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 2)));
+-		}
+-	}
+-	if (st1)
+-		dev_info_ratelimited(vfe->camss->dev,
+-			"rhodec-cam VFE%u st1 %#x sof %u/%u/%u eof %u/%u/%u\n",
+-			vfe->id, st1, sof[0], sof[1], sof[2], eof[0], eof[1], eof[2]);
++		dev_dbg(vfe->camss->dev, "VFE%u: error, status %#x %#x violation %#x\n",
++			vfe->id, status, st2, readl_relaxed(vfe->base + TFE_VIOLATION_STATUS));
+ 
+ 	if (status & TFE_IRQ_MASK_0_RST_DONE) {
+ 		dev_dbg(vfe->camss->dev, "VFE%u: Reset done!", vfe->id);
+@@ -266,51 +222,18 @@
+ 		}
+ 
+ 		for (i = 0; i < TFE_SUBGROUP_NUM; i++) {
+-			if (bus_status & TFE_BUS_IRQ_MASK_BUF_DONE(i)) {
+-				dev_info_ratelimited(vfe->camss->dev,
+-					"rhodec-cam VFE%u buf_done sg %d\n", vfe->id, i);
++			if (bus_status & TFE_BUS_IRQ_MASK_BUF_DONE(i))
+ 				vfe_buf_done(vfe, __subgroup_to_line(i));
+-			}
+ 		}
+ 
+ 		if (bus_status & TFE_BUS_IRQ_MASK_0_CONS_VIOL)
+ 			dev_err_ratelimited(vfe->camss->dev, "VFE%u: Bad config violation",
+ 					    vfe->id);
+ 
+-		if (bus_status & (TFE_BUS_IRQ_MASK_0_VIOL | TFE_BUS_IRQ_MASK_0_IMG_VIOL)) {
+-			u32 viol = readl_relaxed(vfe->base + TFE_BUS_VIOLATION_STATUS) |
+-				   readl_relaxed(vfe->base + TFE_BUS_IMAGE_SZ_VIOLATION_STATUS);
+-			int c;
+-
+-			rhodec_dump_camnoc(vfe);
+-			for (c = 0; c < TFE_CLI_NUM; c++) {
+-				if (!(viol & BIT(c)))
+-					continue;
+-				dev_err(vfe->camss->dev,
+-					"rhodec-cam VFE%u WM%d cfg %#x addr %#x incr %#x img0 %#x img2 %#x | last_consumed %#x last_frame %#x fifo_cnt %#x cur %#x | dbg0 %#x dbg1 %#x\n",
+-					vfe->id, c,
+-					readl_relaxed(vfe->base + TFE_BUS_CLIENT_CFG(c)),
+-					readl_relaxed(vfe->base + TFE_BUS_IMAGE_ADDR(c)),
+-					readl_relaxed(vfe->base + TFE_BUS_FRAME_INCR(c)),
+-					readl_relaxed(vfe->base + TFE_BUS_IMAGE_CFG_0(c)),
+-					readl_relaxed(vfe->base + TFE_BUS_IMAGE_CFG_2(c)),
+-					readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 0)),
+-					readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 1)),
+-					readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 2)),
+-					readl_relaxed(vfe->base + TFE_BUS_ADDR_STATUS(c, 3)),
+-					readl_relaxed(vfe->base + TFE_BUS_DEBUG_STATUS(c, 0)),
+-					readl_relaxed(vfe->base + TFE_BUS_DEBUG_STATUS(c, 1)));
+-			}
+-		}
+-
+ 		if (bus_status & TFE_BUS_IRQ_MASK_0_VIOL)
+ 			dev_err_ratelimited(vfe->camss->dev,
+-				"VFE%u: Input data violation (bus0 %#x bus1 %#x viol %#x top_viol %#x dbg %#x)",
+-				vfe->id, bus_status,
+-				readl_relaxed(vfe->base + TFE_BUS_IRQ_STATUS_1),
+-				readl_relaxed(vfe->base + TFE_BUS_VIOLATION_STATUS),
+-				readl_relaxed(vfe->base + TFE_VIOLATION_STATUS),
+-				readl_relaxed(vfe->base + TFE_BUS_DEBUG_STATUS_TOP));
++					    "VFE%u: Input data violation (%#x)", vfe->id,
++					    readl_relaxed(vfe->base + TFE_BUS_VIOLATION_STATUS));
+ 
+ 		if (bus_status & TFE_BUS_IRQ_MASK_0_IMG_VIOL)
+ 			dev_err_ratelimited(vfe->camss->dev, "VFE%u: Image size violation",
+@@ -341,37 +264,19 @@
+ {
+ 	writel(TFE_IRQ_MASK_0_RST_DONE | TFE_IRQ_MASK_0_BUS_WR |
+ 	       TFE_IRQ_MASK_0_ERRORS, vfe->base + TFE_IRQ_MASK_0);
+-	writel(TFE_IRQ_MASK_1_RDI_SOF_EOF, vfe->base + TFE_IRQ_MASK_1);
+ 	writel(TFE_IRQ_MASK_2_ERRORS, vfe->base + TFE_IRQ_MASK_2);
+ 	writel(TFE_BUS_IRQ_MASK_RUP_DONE_MASK | TFE_BUS_IRQ_MASK_BUF_DONE_MASK |
+ 	       TFE_BUS_IRQ_MASK_0_CONS_VIOL | TFE_BUS_IRQ_MASK_0_VIOL |
+ 	       TFE_BUS_IRQ_MASK_0_IMG_VIOL, vfe->base + TFE_BUS_IRQ_MASK_0);
+ }
+ 
+-/* rhodec test: client cfg held back until its first buffer address is set (downstream order) */
++/* A client is switched on only once it has its first buffer, in the order of the stock driver */
+ static u32 tfe_pending_cfg[3][TFE_CLI_NUM];
+ 
+-/* rhodec debug: CAMNOC error logger / SBM (cpastop_v545_100.h) and CPAS top Q-channel */
+-static void __iomem *rhodec_camnoc, *rhodec_cpas_top, *rhodec_snoc_qos;
+-static bool rhodec_camnoc_dump;	/* off by default: #88 hung at boot with an always-on dump */
+-module_param(rhodec_camnoc_dump, bool, 0644);
+-
+-static void rhodec_dump_camnoc(struct vfe_device *vfe)
+-{
+-	void __iomem *n = rhodec_camnoc;
+-
+-	if (!rhodec_camnoc_dump || !n || !rhodec_cpas_top)
+-		return;
+-	dev_err(vfe->camss->dev,
+-		"rhodec-cam CAMNOC mainctl %#x errvld %#x log0 %#x:%#x log1 %#x:%#x log2 %#x:%#x log3 %#x:%#x sbm_en %#x sbm_st %#x | qch ctrl %#x st %#x\n",
+-		readl_relaxed(n + 0xd08), readl_relaxed(n + 0xd10),
+-		readl_relaxed(n + 0xd24), readl_relaxed(n + 0xd20),
+-		readl_relaxed(n + 0xd2c), readl_relaxed(n + 0xd28),
+-		readl_relaxed(n + 0xd34), readl_relaxed(n + 0xd30),
+-		readl_relaxed(n + 0xd3c), readl_relaxed(n + 0xd38),
+-		readl_relaxed(n + 0xa40), readl_relaxed(n + 0xa48),
+-		readl_relaxed(rhodec_cpas_top + 0x14), readl_relaxed(rhodec_cpas_top + 0x18));
+-}
++/* The camera's own data bus, which carries the frames to memory */
++#define SM4350_CAMNOC_BASE	0x05c13000
++#define SM4350_CAMNOC_SIZE	0x5800
++static void __iomem *camnoc;
+ 
+ static void vfe_wm_update(struct vfe_device *vfe, u8 wm, u32 addr,
+ 			  struct vfe_line *line)
+@@ -381,8 +286,6 @@
+ 
+ 	writel_relaxed(addr, vfe->base + TFE_BUS_IMAGE_ADDR(client));
+ 	if (*pending) {
+-		dev_info(vfe->camss->dev, "rhodec-cam VFE%u client %u addr %#x cfg %#x\n",
+-			 vfe->id, client, addr, *pending);
+ 		writel(*pending, vfe->base + TFE_BUS_CLIENT_CFG(client));
+ 		*pending = 0;
+ 	}
+@@ -415,10 +318,10 @@
+  * SM4350 (Titan 545) CAMNOC QoS for the TFE ports, as downstream
+  * cpastop_v545_100.h programs it: priority, urgency, danger and safe LUTs.
+  */
+-static void rhodec_camnoc_qos(struct vfe_device *vfe)
++static void sm4350_camnoc_qos(struct vfe_device *vfe)
+ {
+ 	static const u32 port_base[] = { 0x0, 0x4000, 0x5000 };	/* TFE, TFE_1, TFE_2 */
+-	void __iomem *n = rhodec_camnoc;
++	void __iomem *n = camnoc;
+ 	int i;
+ 
+ 	if (!n)
+@@ -430,25 +333,6 @@
+ 		writel_relaxed(0xffff0000, n + port_base[i] + 0x40);
+ 		writel_relaxed(0x00000003, n + port_base[i] + 0x48);
+ 	}
+-	dev_info(vfe->camss->dev, "rhodec-cam CAMNOC QoS: TFE0 urgency %#x safe %#x\n",
+-		 readl_relaxed(n + 0x38), readl_relaxed(n + 0x48));
+-
+-	/*
+-	 * System NoC QoS for the camera masters, as downstream holi.c
+-	 * (qcom_qnoc4_ops): MAINCTL_LO dflt prio [6:4], slave urgent msg en BIT(3).
+-	 * RT: prio 0, urgent forwarding on. NRT: prio 3, urgent off.
+-	 */
+-	if (rhodec_snoc_qos) {
+-		void __iomem *rt = rhodec_snoc_qos + 0x7000 + 0x8;	/* 0x189f008 */
+-		void __iomem *nrt = rhodec_snoc_qos + 0x0000 + 0x8;	/* 0x1898008 */
+-		u32 rt0 = readl_relaxed(rt), nrt0 = readl_relaxed(nrt);
+-
+-		writel_relaxed((rt0 & ~(0x7 << 4)) | BIT(3), rt);
+-		writel_relaxed((nrt0 & ~((0x7 << 4) | BIT(3))) | (3 << 4), nrt);
+-		dev_info(vfe->camss->dev,
+-			 "rhodec-cam SNOC QoS: RT mainctl %#x -> %#x, NRT mainctl %#x -> %#x\n",
+-			 rt0, readl_relaxed(rt), nrt0, readl_relaxed(nrt));
+-	}
+ }
+ 
+ static void vfe_wm_start(struct vfe_device *vfe, u8 wm, struct vfe_line *line)
+@@ -458,7 +342,7 @@
+ 	u8 client = tfe_wm_client_map[wm];
+ 	u32 cfg = TFE_BUS_CLIENT_CFG_EN;
+ 
+-	rhodec_camnoc_qos(vfe);
++	sm4350_camnoc_qos(vfe);
+ 
+ 	if (client == TFE_CLI_BAYER) { /* PIX - Line based */
+ 		struct v4l2_rect *crop = &line->crop;
+@@ -489,16 +373,7 @@
+ 		writel_relaxed(TFE_BUS_IMAGE_CFG_2_DEFAULT,
+ 			       vfe->base + TFE_BUS_IMAGE_CFG_2(client));
+ 		writel_relaxed(stride * pix->height, vfe->base + TFE_BUS_FRAME_INCR(client));
+-		/*
+-		 * Downstream cam_tfe_bus_acquire_rdi_wm(): every RDI format (MIPI_RAW_*,
+-		 * PLAIN16_*, PLAIN64, PLAIN128) gets packer PLAIN64 (0xA) unconditionally
+-		 * for WM index > 6 -- cam_tfe_bus_get_packer_fmt()'s PLAIN16_10 -> 0x5
+-		 * mapping is for WM 0/1 (FULL_OUT/IDEAL_RAW), never reached for RDI. Pair
+-		 * with CSID's raw (no-decode) passthrough, matching downstream exactly on
+-		 * both ends. Previously tried: PLAIN64 + CSID 16-bit-unpack (mismatched,
+-		 * 512 B overflow); PLAIN_16_10BPP + CSID unpack (clean but wrong ~25%
+-		 * fill, no overflow); PLAIN_128 + CSID raw (immediate overflow).
+-		 */
++		/* The stock driver uses this packer for every raw format; the CSID passes the data on unchanged */
+ 		writel_relaxed(TFE_BUS_PACKER_CFG_FMT_PLAIN64,
+ 			       vfe->base + TFE_BUS_PACKER_CFG(client));
+ 		cfg |= TFE_BUS_CLIENT_CFG_MODE_FRAME;
+@@ -546,15 +421,11 @@
+ 	vfe->video_ops = vfe_video_ops_520;
+ }
+ 
+-/* rhodec debug: map CAMNOC/CPAS top lazily, only when the dump was asked for */
+-static int rhodec_pm_domain_on(struct vfe_device *vfe)
++static int vfe_340_pm_domain_on(struct vfe_device *vfe)
+ {
+-	if (!rhodec_camnoc && vfe->camss->res->version == CAMSS_4350) {
+-		rhodec_camnoc = devm_ioremap(vfe->camss->dev, 0x05c13000, 0x5800);
+-		rhodec_cpas_top = devm_ioremap(vfe->camss->dev, 0x05c11000, 0x1000);
+-		/* system NoC 0x1880000: camera NRT qosgen at +0x19000, RT at +0x1f000 */
+-		rhodec_snoc_qos = devm_ioremap(vfe->camss->dev, 0x01898000, 0x8000);
+-	}
++	if (!camnoc && vfe->camss->res->version == CAMSS_4350)
++		camnoc = devm_ioremap(vfe->camss->dev, SM4350_CAMNOC_BASE, SM4350_CAMNOC_SIZE);
++
+ 	return vfe_pm_domain_on(vfe);
+ }
+ 
+@@ -574,7 +445,7 @@
+ 	.hw_version = vfe_hw_version,
+ 	.isr = vfe_isr,
+ 	.pm_domain_off = vfe_pm_domain_off,
+-	.pm_domain_on = rhodec_pm_domain_on,
++	.pm_domain_on = vfe_340_pm_domain_on,
+ 	.subdev_init = vfe_subdev_init,
+ 	.vfe_disable = vfe_disable,
+ 	.vfe_enable = vfe_enable_v2,
+--- a/drivers/media/platform/qcom/camss/camss-vfe.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe.c
+@@ -2066,12 +2066,12 @@
+ 	.link_validate = v4l2_subdev_link_validate,
+ };
+ 
++/* SM4350 pads its lines to 8 bytes, seen with 2040 pixels of 10 bits: 2552 bytes */
+ static int vfe_bpl_align_rdi(struct vfe_device *vfe)
+ {
+ 	int ret = 8;
+ 
+ 	switch (vfe->camss->res->version) {
+-	case CAMSS_4350:
+ 	case CAMSS_6150:
+ 	case CAMSS_6350:
+ 	case CAMSS_7280:

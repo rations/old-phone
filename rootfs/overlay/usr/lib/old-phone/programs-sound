@@ -3,7 +3,8 @@
 # the phone program sends PulseAudio away from the loudspeaker while it rings and during a call. Music then stands still, and
 # goes on afterwards. The bell and the calls do not pass through PulseAudio: they work without it too.
 #   programs-sound run     in the desktop session: runs PulseAudio, and starts it again if it ends
-#   programs-sound off     lets go of the loudspeaker. When this returns it is free
+#   programs-sound off     lets go of the loudspeaker. When this returns it is free, and so is the microphone: a recording ends
+#                          when it sees the file below (Pivuan Camera)
 #   programs-sound on      plays on
 quiet=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/old-phone-quiet
 sink() { timeout -k 1 1 pactl suspend-sink speaker "$1" 2>/dev/null; }
@@ -23,8 +24,8 @@ case $1 in
     off)
         touch "$quiet"
         # A PulseAudio that does not answer has to go: a call must ring.
-        pidof -q pulseaudio || exit 0
-        sink 1 || { logger -t programs-sound 'PulseAudio did not let go of the loudspeaker'; pkill -KILL -x pulseaudio; } ;;
+        ! pidof -q pulseaudio || sink 1 || { logger -t programs-sound 'PulseAudio did not let go of the loudspeaker'; pkill -KILL -x pulseaudio; }
+        i=0; while [ $i -lt 40 ] && grep -qsv closed /proc/asound/MotorolaG51/pcm1c/sub0/status; do i=$((i + 1)); sleep .05; done ;;
     on)
         rm -f "$quiet"
         pidof -q pulseaudio && sink 0

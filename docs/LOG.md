@@ -5,6 +5,23 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: main camera, with Pivuan Camera: works
+Kernel `#35`, started from memory. One block at a time: supplies (WL2864C), sensor (S5KJN1), focus motor (DW9800K, driver `dw9719`), light (AW36514). Before: `out/g51-devuan-before-camera.img`.
+Pins, supplies and start values are from this phone's own device tree and stock settings. New packages: libcamera 0.8.0 with three patches, `pivuan-camera` 1.0 (`apps/pivuan-camera`).
+- **Works:** preview, photos of 3072 x 4064 dots, video of 1920 x 1080 at 30 frames/s with sound, focus by itself and by a tap, the light for photos or steady. "Camera" in the menu. Saved in `~/Pictures` and `~/Videos`.
+- **Sizes of the sensor:** 4080x3072 for photos and 2040x1536 for the preview show the same view; 1920x1080 for video uses nearly the whole width. The 50 megapixel size is not used.
+- **The G62's receiver patch cost most of the frame rate:** it filled each buffer with a pattern, looked at every byte afterwards and wrote picture data into the log. Taken out (`0013`).
+- **The lens did not answer** until the supply of its I2C lines was on (`0016`): nothing else on that bus switches it on.
+- **Colours:** libcamera works on the processor and the graphics chip. Shading of the lens and colour tables were fitted to this phone's stock tuning. They will not match Android's: Motorola's processing is closed.
+- **libcamera's faults found here:** black first pictures, colours that took a second, digital gain worked out but never applied, and the mode of the sensor read only once, so that exposure times and the frame rate were wrong
+  after a change of size.
+- **Dim light:** exposure up to 40 ms; from a gain of 8 on, four pictures are laid over each other. On a test picture: brightness noise 13.2 to 7.6, colour noise 18.1 to 3.4, no double edges.
+- **Video:** the processor encodes (x264, 48 % of all cores, hottest sensor 48 degrees). Sound 20 to 40 ms behind the picture, measured with the light and a tone. The microphone needs much more gain than in a call; it gets it only while recording.
+- **Calls come first:** a call or the bell ends a recording, and the microphone is let go before the call sound opens. Tried with a pretend call, not a real one. `tools/test-call-mic.sh` still passes.
+- The camera, microphone and light go off when the window is hidden or closed or the screen goes dark; a small guard switches the light off even if the program dies.
+- Tests: `tools/test-camera.sh` on the phone, 15 checks. `test-rootfs.sh`, `test-card-start.sh`, `test-desktop.sh` with the new card image.
+- **Open:** daylight, far views, a real call while filming. A photo taken with the phone held sideways comes out turned, as the motion sensor is not used. Front, wide and macro cameras have no driver yet.
+
 ## 2026-12-30: web browser (Brave Origin)
 Same kernel. `brave-origin` 1.101.68 for arm64, installed on the phone over Wi-Fi with `curl -fsS https://dl.brave.com/install.sh | FLAVOR=origin sh` (the script was read first). It adds Brave's signed apt
 repository, so updates come with the others. `rootfs/build-rootfs.sh` now does the same for new cards and checks the three keys. Checked on the phone with pretend touches.

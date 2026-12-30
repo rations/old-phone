@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+Comment=Photos and videos
+Exec=pivuan-camera
+Icon=pivuan-camera
+Terminal=false
+Categories=GTK;AudioVideo;Recorder;
+StartupNotify=true
+StartupWMClass=pivuan-camera

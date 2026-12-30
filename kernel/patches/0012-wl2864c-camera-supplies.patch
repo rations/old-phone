@@ -1,0 +1,186 @@
+regulator: add the WL2864C, which supplies the cameras of the Moto G51 5G
+
+Mainline has no driver. Registers and start values are from Motorola's GPL driver for the same chip.
+
+--- a/drivers/regulator/Kconfig
++++ b/drivers/regulator/Kconfig
+@@ -1859,6 +1859,13 @@
+ 	  This driver provides support for the VQMMC LDO I/0
+ 	  voltage regulator of the IPQ4019 SD/EMMC controller.
+ 
++config REGULATOR_WL2864C
++	tristate "Will Semiconductor WL2864C camera supplies"
++	depends on I2C && OF
++	select REGMAP_I2C
++	help
++	  Seven supplies for camera sensors, set over I2C. Found in the Moto G51 5G.
++
+ config REGULATOR_WM831X
+ 	tristate "Wolfson Microelectronics WM831x PMIC regulators"
+ 	depends on MFD_WM831X
+--- a/drivers/regulator/Makefile
++++ b/drivers/regulator/Makefile
+@@ -212,6 +212,7 @@
+ obj-$(CONFIG_REGULATOR_VCTRL) += vctrl-regulator.o
+ obj-$(CONFIG_REGULATOR_VEXPRESS) += vexpress-regulator.o
+ obj-$(CONFIG_REGULATOR_VQMMC_IPQ4019) += vqmmc-ipq4019-regulator.o
++obj-$(CONFIG_REGULATOR_WL2864C) += wl2864c-regulator.o
+ obj-$(CONFIG_REGULATOR_WM831X) += wm831x-dcdc.o
+ obj-$(CONFIG_REGULATOR_WM831X) += wm831x-isink.o
+ obj-$(CONFIG_REGULATOR_WM831X) += wm831x-ldo.o
+--- a/drivers/regulator/wl2864c-regulator.c
++++ b/drivers/regulator/wl2864c-regulator.c
+@@ -0,0 +1,153 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Will Semiconductor WL2864C: seven supplies for cameras, set over I2C
++ *
++ * Registers and start values are from Motorola's driver for the same chip
++ * (drivers/regulator/wl2864c, Copyright (C) 2019 Motorola Mobility LLC, GPL-2.0+).
++ */
++
++#include <linux/bits.h>
++#include <linux/delay.h>
++#include <linux/err.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/regmap.h>
++#include <linux/regulator/driver.h>
++#include <linux/regulator/of_regulator.h>
++
++#define WL2864C_CHIP_REV		0x00
++#define WL2864C_CURRENT_LIMIT		0x01
++#define WL2864C_DISCHARGE		0x02
++#define WL2864C_LDO_VOUT(n)		(0x03 + (n))	/* n = 0..6 */
++#define WL2864C_LDO1_LDO2_SEQ		0x0a
++#define WL2864C_LDO3_LDO4_SEQ		0x0b
++#define WL2864C_LDO5_LDO6_SEQ		0x0c
++#define WL2864C_LDO7_SEQ		0x0d
++#define WL2864C_LDO_EN			0x0e
++#define WL2864C_SEQ_STATUS		0x0f
++
++static const struct regmap_config wl2864c_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = WL2864C_SEQ_STATUS,
++};
++
++/* Everything off, the supplies switched one by one instead of in a sequence */
++static const struct reg_sequence wl2864c_start[] = {
++	{ WL2864C_LDO_EN,		0x00 },
++	{ WL2864C_CURRENT_LIMIT,	0x40 },
++	{ WL2864C_DISCHARGE,		0x00 },
++	{ WL2864C_LDO1_LDO2_SEQ,	0x00 },
++	{ WL2864C_LDO3_LDO4_SEQ,	0x00 },
++	{ WL2864C_LDO5_LDO6_SEQ,	0x00 },
++	{ WL2864C_LDO7_SEQ,		0x00 },
++	{ WL2864C_SEQ_STATUS,		0x00 },
++};
++
++static const struct regulator_ops wl2864c_ops = {
++	.enable = regulator_enable_regmap,
++	.disable = regulator_disable_regmap,
++	.is_enabled = regulator_is_enabled_regmap,
++	.list_voltage = regulator_list_voltage_linear,
++	.map_voltage = regulator_map_voltage_linear,
++	.get_voltage_sel = regulator_get_voltage_sel_regmap,
++	.set_voltage_sel = regulator_set_voltage_sel_regmap,
++};
++
++#define WL2864C_LDO(_n, _supply, _min)				\
++	{							\
++		.name = "ldo" #_n,				\
++		.of_match = of_match_ptr("ldo" #_n),		\
++		.regulators_node = of_match_ptr("regulators"),	\
++		.supply_name = _supply,				\
++		.id = (_n) - 1,					\
++		.ops = &wl2864c_ops,				\
++		.type = REGULATOR_VOLTAGE,			\
++		.min_uV = _min,					\
++		.uV_step = 12500,				\
++		.n_voltages = 256,				\
++		.vsel_reg = WL2864C_LDO_VOUT((_n) - 1),		\
++		.vsel_mask = 0xff,				\
++		.enable_reg = WL2864C_LDO_EN,			\
++		.enable_mask = BIT((_n) - 1),			\
++		.enable_time = 500,				\
++		.owner = THIS_MODULE,				\
++	}
++
++static const struct regulator_desc wl2864c_ldos[] = {
++	WL2864C_LDO(1, "vin1", 600000),
++	WL2864C_LDO(2, "vin1", 600000),
++	WL2864C_LDO(3, "vin2", 1200000),
++	WL2864C_LDO(4, "vin2", 1200000),
++	WL2864C_LDO(5, "vin2", 1200000),
++	WL2864C_LDO(6, "vin2", 1200000),
++	WL2864C_LDO(7, "vin2", 1200000),
++};
++
++static int wl2864c_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct regulator_config config = { .dev = dev };
++	struct gpio_desc *cs;
++	unsigned int rev;
++	int i, ret;
++
++	/* The stock driver holds this pin low, and the chip works. High is not tried. */
++	cs = devm_gpiod_get_optional(dev, "cs", GPIOD_OUT_LOW);
++	if (IS_ERR(cs))
++		return dev_err_probe(dev, PTR_ERR(cs), "no cs pin\n");
++	usleep_range(10000, 11000);
++
++	config.regmap = devm_regmap_init_i2c(client, &wl2864c_regmap_config);
++	if (IS_ERR(config.regmap))
++		return PTR_ERR(config.regmap);
++
++	ret = regmap_read(config.regmap, WL2864C_CHIP_REV, &rev);
++	if (ret)
++		return dev_err_probe(dev, ret, "no answer\n");
++
++	ret = regmap_multi_reg_write(config.regmap, wl2864c_start, ARRAY_SIZE(wl2864c_start));
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot set it up\n");
++
++	for (i = 0; i < ARRAY_SIZE(wl2864c_ldos); i++) {
++		struct regulator_dev *rdev = devm_regulator_register(dev, &wl2864c_ldos[i], &config);
++
++		if (IS_ERR(rdev))
++			return dev_err_probe(dev, PTR_ERR(rdev), "cannot register %s\n",
++					     wl2864c_ldos[i].name);
++	}
++
++	i2c_set_clientdata(client, config.regmap);
++	dev_info(dev, "WL2864C revision %#x\n", rev);
++	return 0;
++}
++
++/* No camera supply stays on when the phone is off */
++static void wl2864c_shutdown(struct i2c_client *client)
++{
++	struct regmap *regmap = i2c_get_clientdata(client);
++
++	if (regmap)
++		regmap_write(regmap, WL2864C_LDO_EN, 0);
++}
++
++static const struct of_device_id wl2864c_of_match[] = {
++	{ .compatible = "willsemi,wl2864c" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, wl2864c_of_match);
++
++static struct i2c_driver wl2864c_driver = {
++	.driver = {
++		.name = "wl2864c",
++		.of_match_table = wl2864c_of_match,
++	},
++	.probe = wl2864c_probe,
++	.shutdown = wl2864c_shutdown,
++};
++module_i2c_driver(wl2864c_driver);
++
++MODULE_DESCRIPTION("WL2864C camera supplies");
++MODULE_LICENSE("GPL");

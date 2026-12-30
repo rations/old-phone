@@ -1,0 +1,60 @@
+Description: Exposure and colours at the start, and in dim light
+ The first pictures were black: the sensor was set to the lowest gain before the
+ first measurement had an effect. The colours took over a second. In dim light the
+ gain that the sensor cannot reach was worked out, but never applied.
+Author: old-phone
+Forwarded: no
+
+--- a/src/ipa/softisp/algorithms/awb.cpp
++++ b/src/ipa/softisp/algorithms/awb.cpp
+@@ -109,6 +109,14 @@
+ 	awbAlgo_.prepare(context.activeState.awb, frameContext.awb);
+ 
+ 	params->gains = frameContext.awb.gains;
++
++	/*
++	 * What the sensor's exposure time and gain cannot reach. The statistics
++	 * are taken before this gain, so the exposure control is not misled.
++	 */
++	const auto &automatic = context.activeState.agc.automatic;
++	if (frameContext.agc.autoGainEnabled && automatic.digitalGain > 1.0)
++		params->gains = params->gains * static_cast<float>(std::min(automatic.digitalGain, 6.0));
+ }
+ 
+ SoftIspAwbStats Awb::calculateRgbMeans(IPAContext &context,
+@@ -159,8 +167,11 @@
+ {
+ 	SoftIspAwbStats awbStats = calculateRgbMeans(context, stats);
+ 
+-	awbAlgo_.process(context.activeState.awb, frameContext.awb, awbStats,
+-			 kDefaultLux, metadata);
++	/* The first pictures have no colours to change smoothly from. */
++	unsigned int steps = frame < 12 ? 12 : 1;
++	for (unsigned int i = 0; i < steps; i++)
++		awbAlgo_.process(context.activeState.awb, frameContext.awb, awbStats,
++				 kDefaultLux, metadata);
+ }
+ 
+ REGISTER_IPA_ALGORITHM(Awb, "Awb")
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -253,9 +253,18 @@
+ 		algo->process(context_, frame, frameContext, stats_, metadata);
+ 	metadataReady.emit(frame, metadata);
+ 
++	/*
++	 * In automatic mode, what was found just now. The values in the frame
++	 * context were found several frames ago; at the start they are the
++	 * lowest gain, which would make the first pictures black.
++	 */
++	const auto &automatic = context_.activeState.agc.automatic;
+ 	ControlList ctrls(context_.sensorControls);
+ 	agc::prepareControls(ctrls, context_.camHelper.get(),
+-			     frameContext.agc.exposure, frameContext.agc.gain);
++			     frameContext.agc.autoExposureEnabled ? automatic.exposure
++								  : frameContext.agc.exposure,
++			     frameContext.agc.autoGainEnabled ? automatic.gain
++							      : frameContext.agc.gain);
+ 	setSensorControls.emit(ctrls);
+ }
+ 

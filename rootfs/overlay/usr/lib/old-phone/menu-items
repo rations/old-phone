@@ -8,6 +8,7 @@ echo 'Phone and texts,phone-app,phone'
 [ ! -e /usr/bin/brave-origin-stable ] || echo 'Web Browser,brave-origin-stable,web-browser'
 cat <<'M'
 Home,pcmanfm "$HOME",user-home
+Camera,pivuan-camera,pivuan-camera
 Player,pivuan-player,applications-multimedia
 Terminal,lxterminal,utilities-terminal
 Show or hide keyboard,/usr/lib/old-phone/keyboard toggle,input-keyboard

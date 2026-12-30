@@ -24,6 +24,8 @@ Update a commit here whenever a copy is moved to a newer one.
 | `jwm_2.4.6-2.debian.tar.xz` | deb.devuan.org, excalibur | SHA-256 `91955e1574eef374dbe0447944a49da0593e655b8c7396dd0b720a5f734508bc` | yes |
 | `jgmenu_4.5.0.orig.tar.gz` | deb.devuan.org, excalibur | SHA-256 `523d7f7a2225f4d2cc9772c44bcc661518d99ccc478bd0d099b0b157917304b1` | yes |
 | `jgmenu_4.5.0-1.debian.tar.xz` | deb.devuan.org, excalibur | SHA-256 `6c639c32daab59a52b4c20a7103c5c0f18e8d94ddbc45f2c1715b8af7fba1ad7` | yes |
+| `libcamera_0.8.0.orig.tar.gz` | deb.debian.org, trixie-backports | SHA-256 `89a7b743ac8660d9b53f58e4647be1d96c0b572f8a4bb0625806b5673ff493a5` | yes |
+| `libcamera_0.8.0-4~bpo13+1.debian.tar.xz` | deb.debian.org, trixie-backports | SHA-256 `deda51c6e0024f6d3d9e7bf65de998ce483fa7d2dace382b9559dc02d8a780a5` | yes |
 
 The `motog62-*`, `linux-motorola-pnangn` and `borneo-mainline` projects were largely written by AI and are for other
 phones. Read their scripts before use. Where there is no licence file, use kernel changes under GPL-2.0, as part of the
@@ -44,6 +46,7 @@ kernel, and write our own version of any script rather than publishing a copy.
 | Sound profiles (UCM) | `motog62-nixos/ucm2/Motorola/rhodec` |
 | JWM, with our fixes for taps and the clock | Devuan's source package `jwm` 2.4.6-2 and `packages/patches/jwm` |
 | jgmenu, with our fix for taps | Devuan's source package `jgmenu` 4.5.0-1 and `packages/patches/jgmenu` |
+| libcamera, with this phone's sensor and fixes | Debian's source package `libcamera` 0.8.0-4~bpo13+1 and `packages/patches/libcamera` |
 | Our own Devuan, XLibre and keyboard packaging | [Pivuan](https://github.com/rations/pivuan) and its [build repository](https://github.com/rations/build) |
 
 ## Small files kept in this project

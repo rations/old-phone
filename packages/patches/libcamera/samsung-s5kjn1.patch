@@ -1,0 +1,53 @@
+Description: Samsung S5KJN1, the main camera of the Moto G51 5G
+ Without its gain scale libcamera uses a simple exposure control, which cannot
+ allow for the flicker of mains light. The gain is in steps of 1/32. The delays
+ and the black level were measured on this phone.
+Author: old-phone
+Forwarded: no
+
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -911,6 +911,18 @@
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("vd56g3", CameraSensorHelperVd56g3)
+ 
++class CameraSensorHelperS5kjn1 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperS5kjn1()
++	{
++		/* 64 at 10 bits, measured with the lens covered. */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 32 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("s5kjn1", CameraSensorHelperS5kjn1)
++
+ } /* namespace */
+ 
+ #endif /* __DOXYGEN__ */
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -609,6 +609,22 @@
+ 				.hblankDelay = 2
+ 			},
+ 		} },
++		{ "s5kjn1", {
++			.unitCellSize = { 640, 640 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeSolidColor, 1 },
++				{ controls::draft::TestPatternModeColorBars, 2 },
++				{ controls::draft::TestPatternModeColorBarsFadeToGray, 3 },
++				{ controls::draft::TestPatternModePn9, 4 },
++			},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 1,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 	};
+ 
+ 	const auto it = sensorProps.find(sensor);

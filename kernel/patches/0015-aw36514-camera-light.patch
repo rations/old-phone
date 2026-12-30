@@ -1,0 +1,180 @@
+leds: add the AW36514, the light beside the camera of the Moto G51 5G
+
+Only as a steady light, with the current limit of the stock settings. The LED appears as white:torch.
+
+--- a/drivers/leds/flash/Kconfig
++++ b/drivers/leds/flash/Kconfig
+@@ -20,6 +20,13 @@
+ 	  controller. V4L2 flash API is provided as well if
+ 	  CONFIG_V4L2_FLASH_API is enabled.
+ 
++config LEDS_AW36514
++	tristate "LED support for the Awinic AW36514"
++	depends on I2C && OF
++	select REGMAP_I2C
++	help
++	  The light beside the camera of the Moto G51 5G, as a steady light.
++
+ config LEDS_KTD2692
+ 	tristate "LED support for Kinetic KTD2692 flash LED controller"
+ 	depends on OF
+--- a/drivers/leds/flash/Makefile
++++ b/drivers/leds/flash/Makefile
+@@ -4,6 +4,7 @@
+ obj-$(CONFIG_LEDS_MT6370_FLASH)	+= leds-mt6370-flash.o
+ obj-$(CONFIG_LEDS_AAT1290)	+= leds-aat1290.o
+ obj-$(CONFIG_LEDS_AS3645A)	+= leds-as3645a.o
++obj-$(CONFIG_LEDS_AW36514)	+= leds-aw36514.o
+ obj-$(CONFIG_LEDS_KTD2692)	+= leds-ktd2692.o
+ obj-$(CONFIG_LEDS_LM3601X)	+= leds-lm3601x.o
+ obj-$(CONFIG_LEDS_MAX77693)	+= leds-max77693.o
+--- a/drivers/leds/flash/leds-aw36514.c
++++ b/drivers/leds/flash/leds-aw36514.c
+@@ -0,0 +1,147 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Awinic AW36514: the light beside the camera, as a steady light
++ *
++ * Values from the stock camera settings of the Moto G51 5G. The current is 0.75 mA + 1.51 mA for each step, by
++ * the formula of the stock flash library; its limit for a steady light is 200 mA. The short flash, up to 1.5 A,
++ * is not used.
++ */
++
++#include <linux/i2c.h>
++#include <linux/leds.h>
++#include <linux/module.h>
++#include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
++
++#define AW36514_ENABLE		0x01
++#define  AW36514_OFF		0x80
++#define  AW36514_TORCH		0x89
++#define AW36514_TORCH_CURRENT	0x05
++#define  AW36514_TORCH_MAX	131	/* 198.6 mA */
++#define AW36514_BOOST		0x07
++#define  AW36514_BOOST_STOCK	0x80
++#define AW36514_TIMING		0x08
++#define  AW36514_TIMING_STOCK	0x1f
++#define AW36514_ID		0x0c
++#define  AW36514_ID_VALUE	0x0a
++
++struct aw36514 {
++	struct led_classdev led;
++	struct regmap *regmap;
++	struct regulator *vio;
++	bool on;
++};
++
++static const struct regmap_config aw36514_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = AW36514_ID,
++};
++
++static void aw36514_off(struct aw36514 *aw)
++{
++	if (!aw->on)
++		return;
++	regmap_write(aw->regmap, AW36514_ENABLE, AW36514_OFF);
++	regulator_disable(aw->vio);
++	aw->on = false;
++}
++
++/* The LED core lets only one call in at a time */
++static int aw36514_set(struct led_classdev *led, enum led_brightness brightness)
++{
++	struct aw36514 *aw = container_of(led, struct aw36514, led);
++	int ret;
++
++	if (!brightness) {
++		aw36514_off(aw);
++		return 0;
++	}
++
++	if (!aw->on) {
++		ret = regulator_enable(aw->vio);
++		if (ret)
++			return ret;
++		aw->on = true;
++		usleep_range(1000, 1500);
++	}
++
++	ret = regmap_write(aw->regmap, AW36514_BOOST, AW36514_BOOST_STOCK);
++	if (!ret)
++		ret = regmap_write(aw->regmap, AW36514_TIMING, AW36514_TIMING_STOCK);
++	if (!ret)
++		ret = regmap_write(aw->regmap, AW36514_TORCH_CURRENT, brightness);
++	if (!ret)
++		ret = regmap_write(aw->regmap, AW36514_ENABLE, AW36514_TORCH);
++	if (ret)
++		aw36514_off(aw);
++
++	return ret;
++}
++
++static int aw36514_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct led_init_data init = { .fwnode = dev_fwnode(dev) };
++	struct aw36514 *aw;
++	unsigned int id;
++	int ret;
++
++	aw = devm_kzalloc(dev, sizeof(*aw), GFP_KERNEL);
++	if (!aw)
++		return -ENOMEM;
++
++	aw->regmap = devm_regmap_init_i2c(client, &aw36514_regmap_config);
++	if (IS_ERR(aw->regmap))
++		return PTR_ERR(aw->regmap);
++
++	aw->vio = devm_regulator_get(dev, "vio");
++	if (IS_ERR(aw->vio))
++		return dev_err_probe(dev, PTR_ERR(aw->vio), "no supply\n");
++
++	ret = regulator_enable(aw->vio);
++	if (ret)
++		return ret;
++	aw->on = true;
++	usleep_range(1000, 1500);
++	ret = regmap_read(aw->regmap, AW36514_ID, &id);
++	aw36514_off(aw);
++	if (ret)
++		return dev_err_probe(dev, ret, "no answer\n");
++	if (id != AW36514_ID_VALUE)
++		return dev_err_probe(dev, -ENODEV, "another chip: %#x\n", id);
++
++	aw->led.max_brightness = AW36514_TORCH_MAX;
++	aw->led.brightness_set_blocking = aw36514_set;
++	i2c_set_clientdata(client, aw);
++
++	/* Off when the driver goes: the LED core sets the brightness to 0 */
++	return devm_led_classdev_register_ext(dev, &aw->led, &init);
++}
++
++static void aw36514_shutdown(struct i2c_client *client)
++{
++	struct aw36514 *aw = i2c_get_clientdata(client);
++
++	if (aw)
++		aw36514_off(aw);
++}
++
++static const struct of_device_id aw36514_of_match[] = {
++	{ .compatible = "awinic,aw36514" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, aw36514_of_match);
++
++static struct i2c_driver aw36514_driver = {
++	.driver = {
++		.name = "aw36514",
++		.of_match_table = aw36514_of_match,
++	},
++	.probe = aw36514_probe,
++	.shutdown = aw36514_shutdown,
++};
++module_i2c_driver(aw36514_driver);
++
++MODULE_DESCRIPTION("Awinic AW36514 camera light");
++MODULE_LICENSE("GPL");

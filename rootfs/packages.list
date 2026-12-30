@@ -68,6 +68,18 @@ libasound2-plugins
 mpv
 python3-gi
 gir1.2-gtk-3.0
+# the camera (apps/pivuan-camera). libcamera itself is our own build. Not gstreamer1.0-plugins-bad: it brings 100 MB and is not needed.
+gstreamer1.0-plugins-base
+gstreamer1.0-plugins-good
+gstreamer1.0-gl
+gstreamer1.0-alsa
+gstreamer1.0-plugins-ugly
+gstreamer1.0-libav
+libdw1t64
+libegl1
+libgles2
+libyaml-0-2
+v4l-utils
 # the web browser, from its makers' own repository, which also brings its updates
 brave-origin
 curl

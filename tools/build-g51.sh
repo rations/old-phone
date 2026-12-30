@@ -41,6 +41,8 @@ cp "${THIRD_PARTY:-$HOME/third_party}/motog62-kernel/kernel.config" "$build/.con
     --enable DRM_PANEL_ILITEK_ILI7807S --disable DRM_PANEL_NOVATEK_NT36672C \
     --enable CHARGER_PM7250B \
     --enable MMI_UNIT_INFO \
+    `# Camera: supplies, focus and light.` \
+    --enable REGULATOR_WL2864C --enable VIDEO_DW9719 --enable LEDS_AW36514 \
     `# For pivuan-long-press, which gives X a pointer of its own.` \
     --enable INPUT_UINPUT \
     `# For a start without text on the screen.` \
