@@ -1,0 +1,27 @@
+Description: A tap on the menu below an open sub-menu selects what was tapped
+ The first movement in another window of the menu only changed the window and
+ brought its last selection back: the item that had opened the sub-menu. A
+ mouse moves on and selects the item below it. A finger presses and lets go
+ at once, so each tap opened the same sub-menu again.
+Author: old-phone <old-phone@localhost>
+Forwarded: no
+---
+--- a/src/jgmenu.c
++++ b/src/jgmenu.c
+@@ -2192,6 +2192,16 @@
+ 		adjust_selection_and_redraw();
+ 		set_focus(e->subwindow);
+ 		update(1);
++
++		/*
++		 * A finger sends only one movement before it presses, so
++		 * select the item below it now, not at the next movement.
++		 */
++		if (e->subwindow == ui->w[ui->cur].win) {
++			pw = mousexy();
++			pw.y -= MOUSE_FUDGE;
++			move_selection_with_mouse(&pw);
++		}
+ 	}
+ 	oldx = pw.x;
+ 	oldy = pw.y;

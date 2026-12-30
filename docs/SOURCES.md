@@ -21,6 +21,8 @@ Update a commit here whenever a copy is moved to a newer one.
 | `debian-src/modemmanager_1.24.0-1+deb13u1.debian.tar.xz` | deb.debian.org, trixie | SHA-256 `0362e74213576b3f830b344f139407843a6caf6b9ae892c5a085a340da6999f2`, checked | yes |
 | `jwm_2.4.6.orig.tar.gz` | deb.devuan.org, excalibur | SHA-256 `adfdfc6c866852e970145ace58d6adbe3e4722c9413a90b22f8560620391ac7a` | yes |
 | `jwm_2.4.6-2.debian.tar.xz` | deb.devuan.org, excalibur | SHA-256 `91955e1574eef374dbe0447944a49da0593e655b8c7396dd0b720a5f734508bc` | yes |
+| `jgmenu_4.5.0.orig.tar.gz` | deb.devuan.org, excalibur | SHA-256 `523d7f7a2225f4d2cc9772c44bcc661518d99ccc478bd0d099b0b157917304b1` | yes |
+| `jgmenu_4.5.0-1.debian.tar.xz` | deb.devuan.org, excalibur | SHA-256 `6c639c32daab59a52b4c20a7103c5c0f18e8d94ddbc45f2c1715b8af7fba1ad7` | yes |
 
 The `motog62-*`, `linux-motorola-pnangn` and `borneo-mainline` projects were largely written by AI and are for other
 phones. Read their scripts before use. Where there is no licence file, use kernel changes under GPL-2.0, as part of the
@@ -40,6 +42,7 @@ kernel, and write our own version of any script rather than publishing a copy.
 | ModemManager fixes | `motog62-nixos/patches/modemmanager-*.patch` |
 | Sound profiles (UCM) | `motog62-nixos/ucm2/Motorola/rhodec` |
 | JWM, with our fix for taps | Devuan's source package `jwm` 2.4.6-2 and `packages/patches/jwm` |
+| jgmenu, with our fix for taps | Devuan's source package `jgmenu` 4.5.0-1 and `packages/patches/jgmenu` |
 | Our own Devuan, XLibre and keyboard packaging | [Pivuan](https://github.com/rations/pivuan) and its [build repository](https://github.com/rations/build) |
 
 ## Small files kept in this project

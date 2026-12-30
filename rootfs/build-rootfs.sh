@@ -39,7 +39,7 @@ cp -a "$here/overlay" "$work/in/"
 cp "$pivuan_keys" "$work/in/keys/"
 cp "$private/ssh/old-phone.pub" "$work/in/authorized_keys"
 mkdir "$work/in/debs"
-for p in old-phone-rmtfs 81voltd q6voiced old-phone-app jwm modemmanager libmm-glib0; do
+for p in old-phone-rmtfs 81voltd q6voiced old-phone-app jwm jgmenu modemmanager libmm-glib0; do
     d=("$root/out/packages/${p}"_*.deb)
     [[ ${#d[@]} = 1 && -s ${d[0]} ]] || { echo "There must be one package $p in out/packages (packages/build.sh)." >&2; exit 1; }
     cp "${d[0]}" "$work/in/debs/"

@@ -30,6 +30,8 @@ sub_spacing = 1
 sep_height = 16
 # A finger does not hover: a tap opens what is below an item, and in the same window, as there is no room beside it.
 sub_hover_action = 0
+# So a sub-menu covers the menu, and needs its line "Back".
+hide_back_items = 0
 color_menu_bg = #16242e 100
 color_menu_border = #3a7ca5 100
 color_norm_bg = #16242e 0

@@ -5,6 +5,15 @@ Newest first. For each test: date, kernel or image, what changed, result.
 "The owner" is the person whose phone this is, and who tests it. Older entries speak of phases: 0 is checking the phone on Android, 1 unlocking and
 backup, 2 kernel, screen and touch, 3 Devuan from the card, 4 modem and texts, 5 calls, 6 daily use. Files in `private/` and `out/` are not published.
 
+## 2026-12-30: menu: back from a sub-menu, and taps beside it
+Reported by the owner: from a sub-menu such as Settings there was no way back, and taps on the rest of the menu did nothing. Both fixed and checked on the phone with pretend touches.
+- Every sub-menu had a line "Back", which jgmenu hides by default. Now `hide_back_items = 0`.
+- A tap on the main menu opened the same sub-menu again. jgmenu selects what is below the pointer only at the second movement, and a finger sends one
+  (`packages/patches/jgmenu`; the package is now built here, `4.5.0-1+oldphone1`).
+- **TPG came back** 15 s after a new search with Wi-Fi off, 9 minutes after the phone's second start; VoLTE registered. Before that the modem had stopped searching ("idle"), also with Wi-Fi off,
+  and one new search with Wi-Fi on had found nothing. Afterwards six changes of Wi-Fi did not cost the registration. So Wi-Fi does not break it; whether it hinders the first search is open.
+  Idea: search again by itself while the modem is idle.
+
 ## 2026-12-30: new kernel started on the phone: splash, battery icon and Reboot work
 Kernel `#28` (`out/g51-devuan.img`), started from memory twice. Devuan was on USB 9 s after the bootloader's "Booting" each time.
 - **Splash:** seen by the owner at the start, and again at a restart. No kernel text in between.
@@ -17,7 +26,7 @@ Kernel `#28` (`out/g51-devuan.img`), started from memory twice. Devuan was on US
 - Charging goes on with this kernel: computer port, 100 to 380 mA into the battery, 33 degrees.
 - **Open: no TPG in the first 7 minutes after the second start** ("idle", signal 0 %), also after the radio was switched off and on. A scan ended with "unknown error". The SIM is read. The same
   happened after earlier restarts at this spot; whether the new kernel plays a part is not known.
-- Still to do: Shut Down with this kernel, charging up to full, a wall charger.
+- Still to do: Shut Down with this kernel. Charging up to full and with a wall charger: at the end, when the other features are in, as the owner decided.
 
 ## 2026-12-30: ringing tone, screenshots and Wi-Fi confirmed by the owner; first part of the charging test
 Kernel `#24`, `phone-app` 0.15. The owner tried the ringing tone when calling out, a screenshot and Wi-Fi: "it all works".

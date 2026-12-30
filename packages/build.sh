@@ -4,6 +4,7 @@
 #   81voltd          lets the modem set up VoLTE through ModemManager
 #   q6voiced         keeps the call sound path open during a call
 #   jwm              Devuan's, with the fix in packages/patches/jwm for taps on the panel
+#   jgmenu           Devuan's, with the fix in packages/patches/jgmenu for taps outside an open sub-menu
 #   phone            our phone program (phone/phone.cpp): calls, texts, contacts, signal icon
 #   modemmanager     Debian's, with the fixes in packages/patches/modemmanager
 # The sources are in ~/third_party, or $THIRD_PARTY (docs/SOURCES.md). The tools live in out/build-root, made on the first run.
@@ -18,7 +19,7 @@ arm() { "$root/tools/in-arm64.sh" "$@"; }
 inside() {
     arm sh -ec 'mount --rbind /dev "$0/dev"; mount -t proc proc "$0/proc"; exec chroot "$0" sh -ec "$1"' "$chroot" "$1"
 }
-want=("$@"); ((${#want[@]})) || want=(rmtfs 81voltd q6voiced phone jwm modemmanager)
+want=("$@"); ((${#want[@]})) || want=(rmtfs 81voltd q6voiced phone jwm jgmenu modemmanager)
 mkdir -p "$out" "$root/out/apt-cache"
 
 if [[ ! -e $chroot/.ready ]]; then
@@ -68,6 +69,19 @@ for p in "${want[@]}"; do
                 cd /build/jwm && QUILT_PATCHES=debian/patches quilt push -a && DEB_BUILD_OPTIONS="nocheck parallel='"$(nproc)"'" dpkg-buildpackage -b -uc -us' >"$out/$p.log" 2>&1 ||
             { tail -30 "$out/$p.log"; exit 1; }
         cp "$chroot/build/jwm_2.4.6-2+oldphone1_arm64.deb" "$out/"
+        continue ;;
+    jgmenu)
+        tar -C "$w" --strip-components=1 -xf "$src/jgmenu_4.5.0.orig.tar.gz"
+        rm -rf "${w:?}/debian"    # the author's own, for an older Debian
+        tar -C "$w" -xf "$src/jgmenu_4.5.0-1.debian.tar.xz"
+        mkdir -p "$w/debian/patches"
+        for f in "$root"/packages/patches/jgmenu/*.patch; do cp "$f" "$w/debian/patches/"; echo "${f##*/}" >>"$w/debian/patches/series"; done
+        { printf 'jgmenu (4.5.0-1+oldphone1) excalibur; urgency=medium\n\n  * A tap on the menu below an open sub-menu selects what was tapped.\n\n -- old-phone <old-phone@localhost>  Wed, 30 Dec 2026 00:00:00 +0000\n\n'
+          cat "$w/debian/changelog"; } >"$w/cl" && mv "$w/cl" "$w/debian/changelog"
+        inside 'apt-get install -y --no-install-recommends libxrandr-dev libcairo2-dev libpango1.0-dev librsvg2-dev libxml2-dev libmenu-cache-dev libxfce4panel-2.0-dev libxfce4ui-2-dev quilt &&
+                cd /build/jgmenu && QUILT_PATCHES=debian/patches quilt push -a && DEB_BUILD_OPTIONS="nocheck parallel='"$(nproc)"'" dpkg-buildpackage -b -uc -us' >"$out/$p.log" 2>&1 ||
+            { tail -30 "$out/$p.log"; exit 1; }
+        cp "$chroot/build/jgmenu_4.5.0-1+oldphone1_arm64.deb" "$out/"
         continue ;;
     modemmanager)
         tar -C "$w" --strip-components=1 -xf "$deb/modemmanager_1.24.0.orig.tar.xz"
